@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: yt4all
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    plan: free
+    envVars:
+      - key: ENV
+        value: production
+      - key: ALLOWED_ORIGINS
+        value: https://yt4all.online,https://www.yt4all.online
