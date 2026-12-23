@@ -1,1 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT4All — Free Online Video, 4K, MP3 & Thumbnail Downloader</title>
+  <meta name="description" content="Download videos in 1080p, 4K, 8K, MP3 audio, and HD thumbnails instantly on YT4All.online. Fast, free, and mobile friendly." />
+  <meta name="theme-color" content="#7c3aed" />
+  <link rel="manifest" href="/manifest.json" />
 
+  <!-- ======================================================================= -->
+  <!-- STEP A: PASTE YOUR HILLTOPADS / MONETAG / ADSTERRA VERIFICATION META TAG -->
+  <!-- Example: <meta name="hilltopads-site-verification" content="xxxxx" />    -->
+  <!-- ======================================================================= -->
+
+  <style>
+    :root {
+      --bg: #0b0c1a;
+      --card: rgba(255, 255, 255, 0.05);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #7c3aed;
+      --accent-hover: #6d28d9;
+      --gold: #f59e0b;
+      --gold-bg: rgba(245, 158, 11, 0.16);
+      --success: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body {
+      background: radial-gradient(circle at top right, #1e1b4b, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem 1rem 4rem;
+    }
+    .container { width: 100%; max-width: 760px; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.75rem;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 1.6rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #8b5cf6, #ec4899);
+      display: grid;
+      place-items: center;
+      font-size: 1.15rem;
+    }
+    .install-btn {
+      display: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.45rem 0.85rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .hero { text-align: center; margin-bottom: 1.75rem; }
+    .hero h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); margin-bottom: 0.5rem; }
+    .hero p { color: var(--muted); font-size: 0.96rem; max-width: 560px; margin: 0 auto; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.4rem;
+      backdrop-filter: blur(14px);
+      margin-bottom: 1.25rem;
+    }
+    .input-group { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    .url-wrap {
+      flex: 1;
+      min-width: 220px;
+      display: flex;
+      align-items: center;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0 0.75rem;
+    }
+    .url-wrap:focus-within { border-color: var(--accent); }
+    .url-wrap input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 0.9rem 0.5rem;
+      font-size: 1rem;
+      outline: none;
+    }
+    .paste-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.4rem 0.7rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .paste-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .primary-btn {
+      background: linear-gradient(135deg, #7c3aed, #6366f1);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 0.9rem 1.5rem;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s, opacity 0.15s;
+    }
+    .primary-btn:hover { opacity: 0.94; transform: translateY(-1px); }
+    .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .status { margin-top: 0.8rem; font-size: 0.9rem; color: var(--muted); min-height: 1.2rem; }
+    .status.error { color: #f87171; }
+    .status.success { color: var(--success); }
+
+    /* Ad Banner Slot (auto-collapses if empty) */
+    .ad-banner-slot {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin: 1rem 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .preview { display: none; }
+    .preview-header {
+      display: flex;
+      gap: 1.1rem;
+      align-items: center;
+      margin-bottom: 1.2rem;
+      flex-wrap: wrap;
+    }
+    .preview img {
+      width: 180px;
+      height: 102px;
+      border-radius: 12px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .preview-meta { flex: 1; min-width: 200px; }
+    .preview-meta h2 { font-size: 1.08rem; line-height: 1.35; margin-bottom: 0.35rem; }
+    .preview-meta span { font-size: 0.85rem; color: var(--muted); display: block; margin-bottom: 0.65rem; }
+    .thumb-dl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #c4b5fd;
+      background: rgba(124, 58, 237, 0.18);
+      border: 1px solid rgba(124, 58, 237, 0.35);
+      border-radius: 8px;
+      padding: 0.4rem 0.75rem;
+      text-decoration: none;
+    }
+    .thumb-dl-btn:hover { background: rgba(124, 58, 237, 0.3); }
+
+    .tabs {
+      display: flex;
+      gap: 0.5rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 0.45rem 0.9rem;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(124, 58, 237, 0.22); color: #c4b5fd; }
+
+    .formats { display: flex; flex-direction: column; gap: 0.75rem; }
+    .format-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.85rem 1rem;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .format-item.locked {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.1), rgba(0, 0, 0, 0.28));
+    }
+    .format-left { display: flex; align-items: center; gap: 0.8rem; }
+    .ext-pill {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.35rem 0.55rem;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+    }
+    .format-info strong {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.96rem;
+      flex-wrap: wrap;
+    }
+    .badge {
+      font-size: 0.72rem;
+      padding: 0.18rem 0.5rem;
+      border-radius: 999px;
+      background: rgba(124, 58, 237, 0.25);
+      color: #ddd6fe;
+      font-weight: 600;
+    }
+    .badge.ad-badge { background: var(--gold-bg); color: #fcd34d; }
+    .format-info small { display: block; color: var(--muted); margin-top: 0.2rem; font-size: 0.82rem; }
+    .dl-btn {
+      padding: 0.6rem 1.15rem;
+      font-size: 0.88rem;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .dl-btn:hover { background: var(--accent-hover); }
+    .dl-btn.ad-unlock { background: linear-gradient(135deg, #f59e0b, #ea580c); }
+    .dl-btn.ad-unlock:hover { opacity: 0.92; }
+
+    /* Local History */
+    .history-card { display: none; }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.85rem;
+    }
+    .section-head h3 { font-size: 1rem; }
+    .clear-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .clear-btn:hover { color: #f87171; }
+    .history-list { display: flex; flex-direction: column; gap: 0.55rem; }
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.6rem 0.8rem;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .history-item:hover { border-color: var(--accent); }
+    .history-item span {
+      font-size: 0.88rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .history-item small { color: var(--muted); font-size: 0.76rem; flex-shrink: 0; }
+
+    /* SEO & FAQ */
+    .seo-card h3 { font-size: 1.08rem; margin-bottom: 0.75rem; }
+    .faq-item { border-top: 1px solid var(--border); padding: 0.85rem 0; }
+    .faq-item:first-of-type { border-top: none; padding-top: 0.25rem; }
+    .faq-item strong { display: block; font-size: 0.94rem; margin-bottom: 0.3rem; }
+    .faq-item p { font-size: 0.86rem; color: var(--muted); line-height: 1.5; }
+    footer { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 1.5rem; }
+
+    /* Rewarded Video Ad Modal */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 6, 15, 0.86);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 1000;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      background: #13162b;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.4rem;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+    .modal-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.9rem;
+    }
+    .modal-top h3 { font-size: 1.1rem; }
+    .close-btn { background: transparent; border: none; color: var(--muted); font-size: 1.4rem; cursor: pointer; }
+    .ad-video-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-bottom: 0.9rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ad-video-box video { width: 100%; height: 100%; object-fit: cover; }
+    .ad-badge-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fcd34d;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.25rem 0.55rem;
+      border-radius: 6px;
+    }
+    .ad-timer-overlay {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      background: rgba(0, 0, 0, 0.78);
+      color: #fff;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+    }
+    .ad-progress-bar {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 0.9rem;
+    }
+    .ad-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #f59e0b, #10b981);
+      transition: width 0.25s linear;
+    }
+    .modal-note { font-size: 0.86rem; color: var(--muted); margin-bottom: 1rem; line-height: 1.45; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">⬇</div>
+        <span>YT4All</span>
+      </div>
+      <button id="installBtn" class="install-btn" type="button">+ Install App</button>
+    </div>
+
+    <div class="hero">
+      <h1>Download Videos in Any Quality</h1>
+      <p>Paste a link from YouTube, Shorts, Vimeo, TikTok, or Instagram to grab 1080p, 4K, 8K, MP3 audio, or HD thumbnails in seconds.</p>
+    </div>
+
+    <div class="card">
+      <div class="input-group">
+        <div class="url-wrap">
+          <input id="urlInput" type="url" placeholder="Paste video link here..." />
+          <button id="pasteBtn" class="paste-btn" type="button">Paste</button>
+        </div>
+        <button id="fetchBtn" class="primary-btn" type="button">Fetch Video</button>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- STEP B (OPTIONAL): PASTE HILLTOPADS 300x250 / 300x100 BANNER CODE     -->
+    <!-- ===================================================================== -->
+    <div id="adBannerTop" class="ad-banner-slot">
+      <!-- Paste Banner Ad Script Here -->
+    </div>
+
+    <div id="previewCard" class="card preview">
+      <div class="preview-header">
+        <img id="thumb" src="" alt="Thumbnail" />
+        <div class="preview-meta">
+          <h2 id="title"></h2>
+          <span id="meta"></span>
+          <a id="thumbDlBtn" class="thumb-dl-btn" href="#" style="display:none;">🖼 Download HD Thumbnail</a>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="video">Video (MP4)</button>
+        <button class="tab-btn" data-tab="audio">Audio Only (MP3)</button>
+      </div>
+
+      <div id="formats" class="formats"></div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- STEP C (OPTIONAL): SECOND BANNER AD SLOT BELOW DOWNLOAD LIST          -->
+    <!-- ===================================================================== -->
+    <div id="adBannerBottom" class="ad-banner-slot">
+      <!-- Paste Second Banner Ad Script Here -->
+    </div>
+
+    <!-- Local Recent History -->
+    <div id="historyCard" class="card history-card">
+      <div class="section-head">
+        <h3>Recent Downloads</h3>
+        <button id="clearHistoryBtn" class="clear-btn" type="button">Clear</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </div>
+
+    <!-- SEO & FAQ Section -->
+    <div class="card seo-card">
+      <h3>How to Download Videos on YT4All.online</h3>
+      <div class="faq-item">
+        <strong>1. Copy & Paste the Video Link</strong>
+        <p>Copy any public video or Shorts link, paste it into the input box above, and tap <b>Fetch Video</b>.</p>
+      </div>
+      <div class="faq-item">
+        <strong>2. Choose Your Quality (360p, 720p, 1080p, 4K, 8K, or MP3)</strong>
+        <p>Select standard HD formats for instant downloads, or watch a short sponsored clip to unlock maximum-quality Ultra HD downloads.</p>
+      </div>
+      <div class="faq-item">
+        <strong>3. Free Thumbnail & Audio Extraction</strong>
+        <p>Switch to the <b>Audio Only (MP3)</b> tab for music and podcasts, or tap <b>Download HD Thumbnail</b> to save the video cover image.</p>
+      </div>
+    </div>
+
+    <footer>
+      YT4All.online &bull; For personal, non-commercial use only. Respect content creators' rights.
+    </footer>
+  </div>
+
+  <!-- Rewarded Video Ad Modal -->
+  <div id="adModal" class="modal-overlay">
+    <div class="modal">
+      <div class="modal-top">
+        <h3 id="adModalTitle">Unlock Ultra HD Download</h3>
+        <button id="closeModalBtn" class="close-btn" type="button">&times;</button>
+      </div>
+
+      <div class="ad-video-box" id="adSlotContainer">
+        <video id="adVideo" playsinline muted></video>
+        <div class="ad-badge-overlay">Sponsored Video</div>
+        <div id="adTimerText" class="ad-timer-overlay">Reward in 15s</div>
+      </div>
+
+      <div class="ad-progress-bar">
+        <div id="adProgressFill" class="ad-progress-fill"></div>
+      </div>
+
+      <p class="modal-note">
+        Watch this short sponsored video to unlock the highest available quality. Your download starts automatically when the countdown ends.
+      </p>
+
+      <div class="modal-actions">
+        <button id="adActionBtn" class="primary-btn" disabled>Waiting for video (15s)...</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // STEP D: AD MONETIZATION SETTINGS (EDIT ONLY THESE LINES TO EARN)
+    // =========================================================================
+    const AD_CONFIG = {
+      // 1. How many seconds user watches before 4K/8K unlocks
+      durationSeconds: 15,
+
+      // 2. EASIEST: Paste your HilltopAds / Monetag / Adsterra DirectLink URL here
+      //    Opens in a new tab when the user clicks 4K or 8K (leave "" to disable)
+      directAdUrl: "",
+
+      // 3. OPTIONAL: Paste your HilltopAds Video VAST URL here to play real video ads
+      //    inside the modal player (leave "" to use fallbackVideoUrl below)
+      vastTagUrl: "",
+
+      // 4. Fallback MP4 video shown in the modal if VAST is empty or blocked
+      fallbackVideoUrl: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+    };
+
+    const urlInput = document.getElementById("urlInput");
+    const pasteBtn = document.getElementById("pasteBtn");
+    const fetchBtn = document.getElementById("fetchBtn");
+    const statusEl = document.getElementById("status");
+    const previewCard = document.getElementById("previewCard");
+    const thumb = document.getElementById("thumb");
+    const thumbDlBtn = document.getElementById("thumbDlBtn");
+    const titleEl = document.getElementById("title");
+    const metaEl = document.getElementById("meta");
+    const formatsEl = document.getElementById("formats");
+    const tabBtns = document.querySelectorAll(".tab-btn");
+    const historyCard = document.getElementById("historyCard");
+    const historyList = document.getElementById("historyList");
+    const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+    const installBtn = document.getElementById("installBtn");
+
+    // Modal elements
+    const adModal = document.getElementById("adModal");
+    const adModalTitle = document.getElementById("adModalTitle");
+    const adVideo = document.getElementById("adVideo");
+    const adTimerText = document.getElementById("adTimerText");
+    const adProgressFill = document.getElementById("adProgressFill");
+    const adActionBtn = document.getElementById("adActionBtn");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+
+    let currentUrl = "";
+    let currentFormats = [];
+    let currentTab = "video";
+    let adInterval = null;
+    let pendingDownloadUrl = null;
+    let deferredPrompt = null;
+
+    // PWA Registration
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = "inline-block";
+    });
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = "none";
+    });
+
+    // Local History Helpers
+    function loadHistory() {
+      try {
+        return JSON.parse(localStorage.getItem("yt4all_history") || "[]");
+      } catch {
+        return [];
+      }
+    }
+    function saveHistory(entry) {
+      const list = loadHistory().filter((item) => item.url !== entry.url);
+      list.unshift(entry);
+      localStorage.setItem("yt4all_history", JSON.stringify(list.slice(0, 10)));
+      renderHistory();
+    }
+    function renderHistory() {
+      const list = loadHistory();
+      if (!list.length) {
+        historyCard.style.display = "none";
+        return;
+      }
+      historyCard.style.display = "block";
+      historyList.innerHTML = "";
+      list.forEach((item) => {
+        const div = document.createElement("div");
+        div.className = "history-item";
+        div.innerHTML = `<span>${escapeHtml(item.title)}</span><small>Refetch</small>`;
+        div.addEventListener("click", () => {
+          urlInput.value = item.url;
+          fetchBtn.click();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+        historyList.appendChild(div);
+      });
+    }
+    clearHistoryBtn.addEventListener("click", () => {
+      localStorage.removeItem("yt4all_history");
+      renderHistory();
+    });
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+    renderHistory();
+
+    pasteBtn.addEventListener("click", async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        urlInput.value = text;
+      } catch {
+        statusEl.textContent = "Clipboard permission denied. Paste manually.";
+        statusEl.className = "status error";
+      }
+    });
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentTab = btn.dataset.tab;
+        renderFormats();
+      });
+    });
+
+    fetchBtn.addEventListener("click", async () => {
+      const url = urlInput.value.trim();
+      if (!url) {
+        statusEl.textContent = "Please paste a valid video URL.";
+        statusEl.className = "status error";
+        return;
+      }
+
+      fetchBtn.disabled = true;
+      statusEl.textContent = "Fetching video info & available qualities...";
+      statusEl.className = "status";
+      previewCard.style.display = "none";
+
+      try {
+        const res = await fetch("/api/info", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Could not fetch video.");
+
+        currentUrl = url;
+        currentFormats = data.formats || [];
+
+        thumb.src = data.thumbnail || "";
+        thumb.style.display = data.thumbnail ? "block" : "none";
+        if (data.thumbnail) {
+          thumbDlBtn.href = `/api/thumbnail?url=${encodeURIComponent(data.thumbnail)}`;
+          thumbDlBtn.style.display = "inline-flex";
+        } else {
+          thumbDlBtn.style.display = "none";
+        }
+
+        titleEl.textContent = data.title;
+        metaEl.textContent = `${data.extractor}${data.duration ? " • " + data.duration : ""}`;
+
+        saveHistory({ url, title: data.title });
+        renderFormats();
+        previewCard.style.display = "block";
+        statusEl.textContent = "Select your preferred quality below.";
+        statusEl.className = "status success";
+      } catch (err) {
+        statusEl.textContent = err.message;
+        statusEl.className = "status error";
+      } finally {
+        fetchBtn.disabled = false;
+      }
+    });
+
+    function renderFormats() {
+      formatsEl.innerHTML = "";
+      const filtered = currentFormats.filter((f) =>
+        currentTab === "audio" ? f.kind === "audio" : f.kind !== "audio"
+      );
+
+      if (!filtered.length) {
+        formatsEl.innerHTML = `<div class="status">No formats available in this tab.</div>`;
+        return;
+      }
+
+      filtered.forEach((f) => {
+        const item = document.createElement("div");
+        item.className = `format-item ${f.requires_ad ? "locked" : ""}`;
+
+        const dlUrl = `/api/download?url=${encodeURIComponent(currentUrl)}&format_id=${encodeURIComponent(f.format_id)}&kind=${encodeURIComponent(f.kind)}`;
+        const badgeHtml = f.badge
+          ? `<span class="badge ${f.requires_ad ? "ad-badge" : ""}">${escapeHtml(f.badge)}</span>`
+          : "";
+
+        item.innerHTML = `
+          <div class="format-left">
+            <span class="ext-pill">${escapeHtml(f.ext)}</span>
+            <div class="format-info">
+              <strong>${escapeHtml(f.label)} ${badgeHtml}</strong>
+              <small>${escapeHtml(f.size)}</small>
+            </div>
+          </div>
+          <button class="dl-btn ${f.requires_ad ? "ad-unlock" : ""}" type="button">
+            ${f.requires_ad ? "▶ Watch Ad & Download" : "⬇ Download"}
+          </button>
+        `;
+
+        item.querySelector(".dl-btn").addEventListener("click", () => {
+          if (f.requires_ad) {
+            openRewardedAdModal(f.label, dlUrl);
+          } else {
+            triggerDownload(dlUrl);
+          }
+        });
+
+        formatsEl.appendChild(item);
+      });
+    }
+
+    function triggerDownload(dlUrl) {
+      statusEl.textContent = "Preparing your download... it will start shortly.";
+      statusEl.className = "status success";
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = "";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    // Lightweight VAST XML media resolver (supports HilltopAds Video VAST)
+    async function resolveAdVideoUrl() {
+      if (!AD_CONFIG.vastTagUrl) return AD_CONFIG.fallbackVideoUrl;
+      try {
+        const res = await fetch(AD_CONFIG.vastTagUrl);
+        const xmlText = await res.text();
+        const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+        const mediaFiles = Array.from(doc.querySelectorAll("MediaFile"));
+        const mp4 = mediaFiles.find((m) => (m.getAttribute("type") || "").includes("mp4")) || mediaFiles[0];
+        if (mp4 && mp4.textContent && mp4.textContent.trim().startsWith("http")) {
+          // Fire VAST impression pixel if present
+          doc.querySelectorAll("Impression").forEach((imp) => {
+            const impUrl = imp.textContent && imp.textContent.trim();
+            if (impUrl && impUrl.startsWith("http")) new Image().src = impUrl;
+          });
+          return mp4.textContent.trim();
+        }
+      } catch {
+        // Fallback to default video if CORS or VAST fill fails
+      }
+      return AD_CONFIG.fallbackVideoUrl;
+    }
+
+    async function openRewardedAdModal(qualityLabel, dlUrl) {
+      if (AD_CONFIG.directAdUrl) {
+        window.open(AD_CONFIG.directAdUrl, "_blank", "noopener");
+      }
+
+      pendingDownloadUrl = dlUrl;
+      adModalTitle.textContent = `Unlock ${qualityLabel}`;
+      adModal.classList.add("open");
+
+      const total = AD_CONFIG.durationSeconds;
+      let remaining = total;
+
+      adProgressFill.style.width = "0%";
+      adTimerText.textContent = `Reward in ${remaining}s`;
+      adActionBtn.disabled = true;
+      adActionBtn.textContent = `Watching video (${remaining}s)...`;
+
+      const videoSrc = await resolveAdVideoUrl();
+      adVideo.src = videoSrc;
+      adVideo.currentTime = 0;
+      adVideo.play().catch(() => {});
+
+      clearInterval(adInterval);
+      adInterval = setInterval(() => {
+        remaining -= 1;
+        const pct = Math.min(100, ((total - remaining) / total) * 100);
+        adProgressFill.style.width = `${pct}%`;
+
+        if (remaining > 0) {
+          adTimerText.textContent = `Reward in ${remaining}s`;
+          adActionBtn.textContent = `Watching video (${remaining}s)...`;
+        } else {
+          clearInterval(adInterval);
+          adTimerText.textContent = "Unlocked!";
+          adActionBtn.disabled = false;
+          adActionBtn.textContent = "Starting Download...";
+
+          const urlToDownload = pendingDownloadUrl;
+          setTimeout(() => {
+            closeAdModal();
+            if (urlToDownload) triggerDownload(urlToDownload);
+          }, 700);
+        }
+      }, 1000);
+    }
+
+    function closeAdModal() {
+      clearInterval(adInterval);
+      adVideo.pause();
+      adVideo.src = "";
+      adModal.classList.remove("open");
+      pendingDownloadUrl = null;
+    }
+
+    closeModalBtn.addEventListener("click", closeAdModal);
+    adActionBtn.addEventListener("click", () => {
+      if (!adActionBtn.disabled && pendingDownloadUrl) {
+        const urlToDownload = pendingDownloadUrl;
+        closeAdModal();
+        triggerDownload(urlToDownload);
+      }
+    });
+  </script>
+
+  <!-- ======================================================================= -->
+  <!-- STEP E (OPTIONAL): PASTE HILLTOPADS VIDEO SLIDER / IN-PAGE PUSH /       -->
+  <!-- MULTITAG SCRIPT RIGHT ABOVE </body>                                     -->
+  <!-- ======================================================================= -->
+
+</body>
+</html>
