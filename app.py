@@ -38,6 +38,35 @@ CACHE_MAX_ITEMS = 500
 INFO_RATE_LIMIT = 15       # requests per minute per IP
 DOWNLOAD_RATE_LIMIT = 5    # downloads per minute per IP
 
+# Optional yt-dlp debugging & network overrides (set via Render Environment Variables)
+YTDLP_VERBOSE = os.getenv("YTDLP_VERBOSE", "true").lower() in ("1", "true", "yes")
+YT_PLAYER_CLIENTS = [
+    c.strip() for c in os.getenv("YT_PLAYER_CLIENTS", "").split(",") if c.strip()
+]
+YT_PROXY = os.getenv("YT_PROXY", "").strip()
+
+
+def find_deno_binary() -> Optional[str]:
+    found = shutil.which("deno")
+    if found:
+        return found
+    try:
+        import deno
+        return deno.find_deno_bin()
+    except Exception:
+        return None
+
+
+def find_cookie_file() -> Optional[str]:
+    for candidate in ("/etc/secrets/cookies.txt", "cookies.txt"):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+HAS_FFMPEG = shutil.which("ffmpeg") is not None
+DENO_BIN = find_deno_binary()
+
 app = FastAPI(
     title="YT4All Video Downloader",
     docs_url=None if ENV == "production" else "/docs",
@@ -62,6 +91,28 @@ app.mount("/static", StaticFiles(directory="public"), name="static")
 download_semaphore = asyncio.Semaphore(MAX_CONCURRENT_DOWNLOADS)
 info_cache: Dict[str, Dict[str, Any]] = {}
 rate_buckets: Dict[str, deque] = defaultdict(deque)
+
+
+def build_ytdlp_base_opts() -> Dict[str, Any]:
+    opts: Dict[str, Any] = {
+        "verbose": YTDLP_VERBOSE,
+        "quiet": not YTDLP_VERBOSE,
+        "no_warnings": not YTDLP_VERBOSE,
+        "noplaylist": True,
+        "sleep_requests": 1,
+    }
+    if DENO_BIN:
+        opts["js_runtimes"] = {"deno": {"path": DENO_BIN}}
+    cookie_file = find_cookie_file()
+    if cookie_file:
+        opts["cookiefile"] = cookie_file
+    if YT_PLAYER_CLIENTS:
+        opts["extractor_args"] = {
+            "youtube": {"player_client": YT_PLAYER_CLIENTS}
+        }
+    if YT_PROXY:
+        opts["proxy"] = YT_PROXY
+    return opts
 
 
 def get_client_ip(request: Request) -> str:
@@ -143,6 +194,16 @@ def cleanup_stale_temp_dirs():
 
 @app.on_event("startup")
 async def start_background_cleaner():
+    print(
+        f"[YT4All Startup] yt-dlp={yt_dlp.version.__version__} | "
+        f"deno={DENO_BIN or 'MISSING'} | "
+        f"ffmpeg={'OK' if HAS_FFMPEG else 'MISSING'} | "
+        f"cookies={find_cookie_file() or 'NONE'} | "
+        f"player_clients={YT_PLAYER_CLIENTS or 'default'} | "
+        f"proxy={'SET' if YT_PROXY else 'NONE'}",
+        flush=True,
+    )
+
     async def cleaner_loop():
         while True:
             await asyncio.sleep(600)
@@ -182,14 +243,14 @@ class FetchRequest(BaseModel):
 
 
 def extract_video_metadata(url: str) -> Dict[str, Any]:
-    ydl_opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "skip_download": True,
-        "noplaylist": True,
-    }
+    ydl_opts = build_ytdlp_base_opts()
+    ydl_opts["skip_download"] = True
+
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
+
+    if not info:
+        raise HTTPException(status_code=400, detail="No video metadata returned.")
 
     if info.get("is_live"):
         raise HTTPException(status_code=400, detail="Live streams cannot be downloaded.")
@@ -205,7 +266,7 @@ def extract_video_metadata(url: str) -> Dict[str, Any]:
     seen_heights = set()
 
     for f in sorted(
-        info.get("formats", []),
+        info.get("formats") or [],
         key=lambda x: (x.get("height") or 0, x.get("tbr") or 0),
         reverse=True,
     ):
@@ -223,7 +284,12 @@ def extract_video_metadata(url: str) -> Dict[str, Any]:
             has_both = acodec != "none"
             kind = "video+audio" if has_both else "video"
             size_mb = f"~{round(filesize / (1024 * 1024), 1)} MB" if filesize else "Auto size"
-            direct_url = f.get("url") if (has_both and ext == "mp4" and f.get("protocol", "").startswith("http")) else None
+            protocol = f.get("protocol") or ""
+            direct_url = (
+                f.get("url")
+                if (has_both and ext == "mp4" and protocol.startswith("http"))
+                else None
+            )
 
             real_formats.append({
                 "format_id": f["format_id"],
@@ -283,12 +349,12 @@ def extract_video_metadata(url: str) -> Dict[str, Any]:
     for rf in real_formats[:6]:
         final_formats.append(rf)
 
-    # Always include Audio Only MP3 option
+    # Always include Audio Only option
     final_formats.append({
         "format_id": "bestaudio",
         "height": 0,
-        "label": "Audio Only (MP3)",
-        "ext": "MP3",
+        "label": "Audio Only (MP3)" if HAS_FFMPEG else "Audio Only (Best Available)",
+        "ext": "MP3" if HAS_FFMPEG else "M4A",
         "kind": "audio",
         "size": "High Bitrate",
         "requires_ad": False,
@@ -322,6 +388,7 @@ async def get_video_info(payload: FetchRequest, request: Request):
     except HTTPException:
         raise
     except Exception as e:
+        print(f"[YT4All /api/info ERROR] url={url} err={e}", flush=True)
         raise HTTPException(status_code=400, detail=f"Could not fetch video info: {str(e)}")
 
     if len(info_cache) >= CACHE_MAX_ITEMS:
@@ -337,33 +404,41 @@ async def get_video_info(payload: FetchRequest, request: Request):
 # =============================================================================
 def run_ytdlp_download(url: str, format_id: str, kind: str, tmp_dir: str) -> str:
     outtmpl = os.path.join(tmp_dir, "%(title).80s.%(ext)s")
+    ydl_opts = build_ytdlp_base_opts()
+    ydl_opts["outtmpl"] = outtmpl
+    ydl_opts["max_filesize"] = MAX_FILESIZE_BYTES
 
     if kind == "audio" or format_id == "bestaudio":
-        ydl_opts = {
-            "format": "bestaudio/best",
-            "outtmpl": outtmpl,
-            "quiet": True,
-            "noplaylist": True,
-            "max_filesize": MAX_FILESIZE_BYTES,
-            "postprocessors": [{
+        ydl_opts["format"] = "bestaudio/best"
+        if HAS_FFMPEG:
+            ydl_opts["postprocessors"] = [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
                 "preferredquality": "192",
-            }],
-        }
-    else:
+            }]
+    elif HAS_FFMPEG:
         fmt = f"{format_id}+bestaudio/best" if format_id != "best" else "bestvideo+bestaudio/best"
-        ydl_opts = {
-            "format": fmt,
-            "outtmpl": outtmpl,
-            "merge_output_format": "mp4",
-            "quiet": True,
-            "noplaylist": True,
-            "max_filesize": MAX_FILESIZE_BYTES,
-        }
+        ydl_opts["format"] = fmt
+        ydl_opts["merge_output_format"] = "mp4"
+    else:
+        # Without ffmpeg, only pick a combined video+audio format so downloads don't crash or lose audio
+        if format_id != "best":
+            ydl_opts["format"] = (
+                f"{format_id}[acodec!=none]/"
+                "best[ext=mp4][acodec!=none][vcodec!=none]/"
+                "best[acodec!=none][vcodec!=none]/best"
+            )
+        else:
+            ydl_opts["format"] = (
+                "best[ext=mp4][acodec!=none][vcodec!=none]/"
+                "best[acodec!=none][vcodec!=none]/best"
+            )
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
+        requested = info.get("requested_downloads") or []
+        if requested and requested[0].get("filepath") and os.path.exists(requested[0]["filepath"]):
+            return requested[0]["filepath"]
         filename = ydl.prepare_filename(info)
         if kind == "audio" or format_id == "bestaudio":
             mp3_path = os.path.splitext(filename)[0] + ".mp3"
@@ -401,6 +476,7 @@ async def download_video(
             filename = await asyncio.to_thread(run_ytdlp_download, clean_url, format_id, kind, tmp_dir)
     except Exception as e:
         cleanup_dir(tmp_dir)
+        print(f"[YT4All /api/download ERROR] url={clean_url} fmt={format_id} err={e}", flush=True)
         raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
 
     if not filename or not os.path.exists(filename):
