@@ -1,0 +1,10 @@
+{
+  "name": "YT4All Video Downloader",
+  "short_name": "YT4All",
+  "description": "Download videos in HD, Ultra HD, MP3 audio, and thumbnails fast.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0c1a",
+  "theme_color": "#7c3aed",
+  "icons": []
+}
