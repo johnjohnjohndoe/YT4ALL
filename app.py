@@ -154,7 +154,7 @@ async def start_background_cleaner():
 # =============================================================================
 # STATIC & PWA ROUTES
 # =============================================================================
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def serve_home():
     return FileResponse("public/index.html")
 
