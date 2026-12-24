@@ -7,10 +7,11 @@ import asyncio
 import secrets
 import tempfile
 import ipaddress
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict, deque
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,7 +38,9 @@ MAX_DURATION_SECONDS = int(os.getenv("MAX_DURATION_SECONDS", "7200"))  # 2 hours
 MAX_FILESIZE_BYTES = int(os.getenv("MAX_FILESIZE_MB", "250")) * 1024 * 1024  # 250 MB cap
 CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "1200"))  # 20 minutes
 READY_FILE_TTL_SECONDS = int(os.getenv("READY_FILE_TTL_SECONDS", "300"))  # 5 minutes
+MAX_READY_FILES = int(os.getenv("MAX_READY_FILES", "15"))
 CACHE_MAX_ITEMS = 500
+MAX_FALLBACK_ATTEMPTS = 3
 
 INFO_RATE_LIMIT = 15       # requests per minute per IP
 DOWNLOAD_RATE_LIMIT = 5    # downloads per minute per IP
@@ -48,6 +51,12 @@ YT_PLAYER_CLIENTS = [
     c.strip() for c in os.getenv("YT_PLAYER_CLIENTS", "").split(",") if c.strip()
 ]
 YT_PROXY = os.getenv("YT_PROXY", "").strip()
+
+TRACKING_QUERY_PARAMS = {
+    "igsh", "igshid", "jplx", "fbclid", "gclid", "si", "feature",
+    "is_from_webapp", "sender_device", "web_id", "_r", "_t", "checksum",
+    "tt_from", "u_code", "fl", "fe", "share_id", "share_link_id",
+}
 
 
 def find_deno_binary() -> Optional[str]:
@@ -68,8 +77,19 @@ def find_cookie_file() -> Optional[str]:
     return None
 
 
+def load_chrome_impersonate_target():
+    """Detect optional curl_cffi browser impersonation target without requiring it."""
+    try:
+        import curl_cffi  # noqa: F401
+        from yt_dlp.networking.impersonate import ImpersonateTarget
+        return ImpersonateTarget.from_str("chrome")
+    except Exception:
+        return None
+
+
 HAS_FFMPEG = shutil.which("ffmpeg") is not None
 DENO_BIN = find_deno_binary()
+CHROME_IMPERSONATE_TARGET = load_chrome_impersonate_target()
 
 app = FastAPI(
     title="YT4All Video Downloader",
@@ -90,36 +110,13 @@ os.makedirs("public", exist_ok=True)
 app.mount("/static", StaticFiles(directory="public"), name="static")
 
 # =============================================================================
-# IN-MEMORY STATE (Rate Limiting, Metadata Cache, Ready Files, Concurrency)
+# IN-MEMORY STATE (Rate Limiting, Metadata & Winning Strategy Cache, Ready Files)
 # =============================================================================
 download_semaphore = asyncio.Semaphore(MAX_CONCURRENT_DOWNLOADS)
 info_cache: Dict[str, Dict[str, Any]] = {}
+strategy_cache: Dict[str, Dict[str, Any]] = {}
 ready_files: Dict[str, Dict[str, Any]] = {}
 rate_buckets: Dict[str, deque] = defaultdict(deque)
-
-
-def build_ytdlp_base_opts() -> Dict[str, Any]:
-    opts: Dict[str, Any] = {
-        "verbose": YTDLP_VERBOSE,
-        "quiet": not YTDLP_VERBOSE,
-        "no_warnings": not YTDLP_VERBOSE,
-        "noplaylist": True,
-        "sleep_requests": 1,
-        "socket_timeout": 20,
-        "retries": 2,
-    }
-    if DENO_BIN:
-        opts["js_runtimes"] = {"deno": {"path": DENO_BIN}}
-    cookie_file = find_cookie_file()
-    if cookie_file:
-        opts["cookiefile"] = cookie_file
-    if YT_PLAYER_CLIENTS:
-        opts["extractor_args"] = {
-            "youtube": {"player_client": YT_PLAYER_CLIENTS}
-        }
-    if YT_PROXY:
-        opts["proxy"] = YT_PROXY
-    return opts
 
 
 def get_client_ip(request: Request) -> str:
@@ -187,516 +184,314 @@ def validate_public_url(raw_url: str) -> str:
     return url
 
 
+def host_matches(hostname: str, domains: Tuple[str, ...]) -> bool:
+    h = (hostname or "").lower().rstrip(".")
+    return any(h == d or h.endswith("." + d) for d in domains)
+
+
+def strip_tracking_params(raw_url: str) -> str:
+    parsed = urllib.parse.urlparse(raw_url.strip())
+    if not parsed.query:
+        return urllib.parse.urlunparse(parsed._replace(fragment=""))
+    pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=False)
+    filtered = [
+        (k, v)
+        for k, v in pairs
+        if k.lower() not in TRACKING_QUERY_PARAMS and not k.lower().startswith("utm_")
+    ]
+    clean_query = urllib.parse.urlencode(filtered)
+    return urllib.parse.urlunparse(parsed._replace(query=clean_query, fragment=""))
+
+
 def is_youtube_url(raw_url: str) -> bool:
-    host = (urllib.parse.urlparse(raw_url.strip()).hostname or "").lower()
-    return (
-        host in ("youtu.be", "youtube.com", "youtube-nocookie.com")
-        or host.endswith(".youtube.com")
-        or host.endswith(".youtube-nocookie.com")
+    return host_matches(urllib.parse.urlparse(raw_url).hostname or "", ("youtu.be", "youtube.com", "youtube-nocookie.com"))
+
+
+def is_vimeo_url(raw_url: str) -> bool:
+    return host_matches(urllib.parse.urlparse(raw_url).hostname or "", ("vimeo.com",))
+
+
+def is_instagram_url(raw_url: str) -> bool:
+    return host_matches(urllib.parse.urlparse(raw_url).hostname or "", ("instagram.com",))
+
+
+def is_tiktok_url(raw_url: str) -> bool:
+    return host_matches(urllib.parse.urlparse(raw_url).hostname or "", ("tiktok.com", "tiktokv.com"))
+
+
+def is_facebook_url(raw_url: str) -> bool:
+    return host_matches(urllib.parse.urlparse(raw_url).hostname or "", ("facebook.com", "fb.watch"))
+
+
+def resolve_redirect_safely(raw_url: str, max_hops: int = 4, mobile_ua: bool = True) -> str:
+    """Resolve short/share URL redirects hop-by-hop while validating every target against SSRF."""
+    current = raw_url.strip()
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    ua = (
+        "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        if mobile_ua
+        else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     )
-
-
-def guess_media_type(filepath: str) -> str:
-    ext = os.path.splitext(filepath)[1].lower()
-    return {
-        ".mp4": "video/mp4",
-        ".webm": "video/webm",
-        ".mkv": "video/x-matroska",
-        ".mov": "video/quicktime",
-        ".mp3": "audio/mpeg",
-        ".m4a": "audio/mp4",
-        ".ogg": "audio/ogg",
-        ".wav": "audio/wav",
-    }.get(ext, "application/octet-stream")
-
-
-def sanitize_filename(name: str, fallback: str = "yt4all-video.mp4") -> str:
-    base, ext = os.path.splitext(name or "")
-    base = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", base).strip()
-    base = re.sub(r"\s+", " ", base)[:80].strip(". ")
-    ext = re.sub(r"[^a-zA-Z0-9.]", "", ext).lower()
-    if not base:
-        return fallback
-    if not ext or len(ext) > 6:
-        ext = os.path.splitext(fallback)[1] or ".mp4"
-    return f"{base}{ext}"
-
-
-def cleanup_dir(path: str):
-    shutil.rmtree(path, ignore_errors=True)
-
-
-def cleanup_ready_file(token: str):
-    entry = ready_files.pop(token, None)
-    if entry:
-        cleanup_dir(entry["tmp_dir"])
-
-
-def cleanup_expired_ready_files():
-    cutoff = time.time() - READY_FILE_TTL_SECONDS
-    expired = [tok for tok, info in ready_files.items() if info["ts"] < cutoff]
-    for tok in expired:
-        cleanup_ready_file(tok)
-
-
-def cleanup_stale_temp_dirs():
-    active_dirs = {entry["tmp_dir"] for entry in ready_files.values()}
-    tmp_root = tempfile.gettempdir()
-    cutoff = time.time() - 900  # 15 minutes
-    try:
-        for entry in os.listdir(tmp_root):
-            if entry.startswith("yt4all_"):
-                full_path = os.path.join(tmp_root, entry)
-                if full_path in active_dirs:
-                    continue
-                if os.path.isdir(full_path) and os.path.getmtime(full_path) < cutoff:
-                    shutil.rmtree(full_path, ignore_errors=True)
-    except Exception:
-        pass
-
-
-def unwrap_single_entry(info: Any) -> Dict[str, Any]:
-    if not info:
-        raise HTTPException(status_code=400, detail="No video metadata returned.")
-    if info.get("_type") == "playlist" and info.get("entries"):
-        entries = [e for e in info["entries"] if e]
-        if not entries:
-            raise HTTPException(status_code=400, detail="No downloadable video found in this link.")
-        return entries[0]
-    return info
-
-
-@app.on_event("startup")
-async def start_background_cleaner():
-    print(
-        f"[YT4All Startup] yt-dlp={yt_dlp.version.__version__} | "
-        f"deno={DENO_BIN or 'MISSING'} | "
-        f"ffmpeg={'OK' if HAS_FFMPEG else 'MISSING'} | "
-        f"cookies={find_cookie_file() or 'NONE'} | "
-        f"player_clients={YT_PLAYER_CLIENTS or 'default'} | "
-        f"proxy={'SET' if YT_PROXY else 'NONE'} | "
-        f"max_concurrent={MAX_CONCURRENT_DOWNLOADS} | "
-        f"max_mb={MAX_FILESIZE_BYTES // (1024 * 1024)}",
-        flush=True,
-    )
-
-    async def cleaner_loop():
-        while True:
-            await asyncio.sleep(180)
-            cleanup_expired_ready_files()
-            cleanup_stale_temp_dirs()
-
-    asyncio.create_task(cleaner_loop())
-
-
-# =============================================================================
-# STATIC & PWA ROUTES
-# =============================================================================
-@app.api_route("/", methods=["GET", "HEAD"])
-def serve_home():
-    return FileResponse("public/index.html")
-
-
-@app.get("/manifest.json")
-def serve_manifest():
-    return FileResponse("public/manifest.json", media_type="application/manifest+json")
-
-
-@app.get("/sw.js")
-def serve_sw():
-    return FileResponse("public/sw.js", media_type="application/javascript")
-
-
-@app.get("/health")
-def health():
-    return {
-        "status": "ok",
-        "active_slots_free": download_semaphore._value,
-        "ffmpeg": HAS_FFMPEG,
-    }
-
-
-# =============================================================================
-# VIDEO INFO API (With Caching + 4K/8K Rewarded Unlock Options)
-# =============================================================================
-class FetchRequest(BaseModel):
-    url: str
-
-
-def extract_video_metadata(url: str) -> Dict[str, Any]:
-    ydl_opts = build_ytdlp_base_opts()
-    ydl_opts["skip_download"] = True
-
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        raw_info = ydl.extract_info(url, download=False)
-    info = unwrap_single_entry(raw_info)
-
-    if info.get("is_live"):
-        raise HTTPException(status_code=400, detail="Live streams cannot be downloaded.")
-
-    duration = info.get("duration") or 0
-    if duration and duration > MAX_DURATION_SECONDS:
-        raise HTTPException(
-            status_code=400,
-            detail="Videos longer than 2 hours are not supported on this server.",
+    opener = urllib.request.build_opener(NoRedirect())
+    for _ in range(max_hops):
+        req = urllib.request.Request(
+            current,
+            headers={"User-Agent": ua, "Accept": "text/html,application/xhtml+xml"},
         )
-
-    real_formats = []
-    seen_heights = set()
-
-    # Prefer combined video+audio (progressive) formats at each height before higher-bitrate DASH streams
-    sorted_formats = sorted(
-        info.get("formats") or [],
-        key=lambda x: (
-            x.get("height") or 0,
-            1 if (x.get("acodec") not in (None, "none")) else 0,
-            1 if x.get("ext") == "mp4" else 0,
-            x.get("tbr") or 0,
-        ),
-        reverse=True,
-    )
-
-    for f in sorted_formats:
-        ext = (f.get("ext") or "").lower()
-        height = f.get("height")
-        vcodec = f.get("vcodec")
-        acodec = f.get("acodec")
-        filesize = f.get("filesize") or f.get("filesize_approx") or 0
-
-        if filesize and filesize > MAX_FILESIZE_BYTES:
-            continue
-
-        has_video = vcodec not in (None, "none")
-        has_both = has_video and (acodec not in (None, "none"))
-
-        if ext in ("mp4", "webm") and has_video and height and height not in seen_heights:
-            seen_heights.add(height)
-            kind = "video+audio" if has_both else "video"
-            size_mb = f"~{round(filesize / (1024 * 1024), 1)} MB" if filesize else "Auto size"
-            protocol = (f.get("protocol") or "").lower()
-            # Only treat plain HTTP/HTTPS progressive MP4 files as direct CDN links (never DASH/HLS manifests)
-            direct_url = (
-                f.get("url")
-                if (has_both and ext == "mp4" and protocol in ("http", "https") and f.get("url"))
-                else None
-            )
-
-            real_formats.append({
-                "format_id": f["format_id"],
-                "height": height,
-                "label": (
-                    f"{height}p Full HD"
-                    if height == 1080
-                    else (f"{height}p HD" if height >= 720 else f"{height}p")
-                ),
-                "ext": "MP4",
-                "kind": kind,
-                "size": size_mb,
-                "requires_ad": height > 1080,
-                "badge": (
-                    "Watch Ad to Unlock"
-                    if height > 1080
-                    else ("Recommended" if height == 1080 else ("Fast" if height == 720 else ""))
-                ),
-                "direct_url": direct_url,
-            })
-
-    # Fallback if extractor didn't list per-height MP4/WebM formats
-    if not real_formats:
-        real_formats.append({
-            "format_id": "best",
-            "height": 0,
-            "label": "Best Available Quality",
-            "ext": "MP4",
-            "kind": "video+audio",
-            "size": "Auto size",
-            "requires_ad": False,
-            "badge": "Recommended",
-            "direct_url": None,
-        })
-
-    max_height = real_formats[0]["height"]
-    best_real_format_id = real_formats[0]["format_id"]
-
-    final_formats = []
-    if max_height > 0 and max_height <= 1080:
-        final_formats.append({
-            "format_id": best_real_format_id,
-            "height": 4320,
-            "label": "8K Ultra HD (Max Available)",
-            "ext": "MP4",
-            "kind": "video+audio",
-            "size": "Maximum Quality",
-            "requires_ad": True,
-            "badge": "Watch Ad to Unlock",
-            "direct_url": None,
-        })
-        final_formats.append({
-            "format_id": best_real_format_id,
-            "height": 2160,
-            "label": "4K Ultra HD (Max Available)",
-            "ext": "MP4",
-            "kind": "video+audio",
-            "size": "Maximum Quality",
-            "requires_ad": True,
-            "badge": "Watch Ad to Unlock",
-            "direct_url": None,
-        })
-    elif max_height > 1080 and max_height < 4320:
-        final_formats.append({
-            "format_id": best_real_format_id,
-            "height": 4320,
-            "label": "8K Ultra HD (Max Available)",
-            "ext": "MP4",
-            "kind": "video+audio",
-            "size": "Maximum Quality",
-            "requires_ad": True,
-            "badge": "Watch Ad to Unlock",
-            "direct_url": None,
-        })
-
-    for rf in real_formats[:6]:
-        final_formats.append(rf)
-
-    # Always include Audio Only option
-    final_formats.append({
-        "format_id": "bestaudio",
-        "height": 0,
-        "label": "Audio Only (MP3)" if HAS_FFMPEG else "Audio Only (Best Available)",
-        "ext": "MP3" if HAS_FFMPEG else "M4A",
-        "kind": "audio",
-        "size": "High Bitrate",
-        "requires_ad": False,
-        "badge": "Audio",
-        "direct_url": None,
-    })
-
-    return {
-        "title": info.get("title") or "Video",
-        "thumbnail": info.get("thumbnail") or "",
-        "duration": info.get("duration_string") or "",
-        "extractor": info.get("extractor_key") or "Web",
-        "max_real_height": max_height,
-        "formats": final_formats,
-    }
-
-
-@app.post("/api/info")
-async def get_video_info(payload: FetchRequest, request: Request):
-    ip = get_client_ip(request)
-    enforce_rate_limit(ip, "info", INFO_RATE_LIMIT)
-    url = validate_public_url(payload.url)
-
-    now = time.time()
-    cached = info_cache.get(url)
-    if cached and (now - cached["ts"] < CACHE_TTL_SECONDS):
-        return JSONResponse(cached["data"])
-
-    try:
-        data = await asyncio.to_thread(extract_video_metadata, url)
-    except HTTPException:
-        raise
-    except Exception as e:
-        err_text = str(e)
-        print(f"[YT4All /api/info ERROR] url={url} err={err_text}", flush=True)
-        if is_youtube_url(url) and not YT_PROXY and not find_cookie_file():
-            if any(tok in err_text for tok in ("429", "403", "Failed to extract any player response", "Sign in to confirm")):
-                raise HTTPException(
-                    status_code=400,
-                    detail="YouTube blocked this server IP. Use the hosted YouTube button on the homepage, or configure YT_PROXY / cookies.txt in Render.",
-                )
-        raise HTTPException(status_code=400, detail=f"Could not fetch video info: {err_text}")
-
-    if len(info_cache) >= CACHE_MAX_ITEMS:
-        oldest_key = min(info_cache, key=lambda k: info_cache[k]["ts"])
-        info_cache.pop(oldest_key, None)
-
-    info_cache[url] = {"ts": now, "data": data}
-    return JSONResponse(data)
+        try:
+            with opener.open(req, timeout=7):
+                break
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308):
+                loc = e.headers.get("Location")
+                if not loc:
+                    break
+                next_url = urllib.parse.urljoin(current, loc)
+                try:
+                    current = validate_public_url(next_url)
+                except HTTPException:
+                    break
+                continue
+            break
+        except Exception:
+            break
+    return current
 
 
 # =============================================================================
-# DOWNLOAD & THUMBNAIL ENDPOINTS (No More download.json Errors)
+# SMART SELF-ANALYZING PLATFORM STRATEGIES (Auto-Normalize + Auto-Fallback)
 # =============================================================================
-def run_ytdlp_download(url: str, format_id: str, kind: str, tmp_dir: str) -> str:
-    outtmpl = os.path.join(tmp_dir, "%(title).80s.%(ext)s")
-    ydl_opts = build_ytdlp_base_opts()
-    ydl_opts["outtmpl"] = outtmpl
-    ydl_opts["max_filesize"] = MAX_FILESIZE_BYTES
-
-    if kind == "audio" or format_id == "bestaudio":
-        ydl_opts["format"] = "bestaudio/best"
-        if HAS_FFMPEG:
-            ydl_opts["postprocessors"] = [{
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }]
-    elif HAS_FFMPEG:
-        if format_id and format_id != "best":
-            ydl_opts["format"] = (
-                f"{format_id}[acodec!=none][vcodec!=none]/"
-                f"{format_id}+bestaudio/"
-                "best[ext=mp4][acodec!=none][vcodec!=none]/"
-                "bestvideo+bestaudio/best"
-            )
+def extract_youtube_id(raw_url: str) -> Optional[str]:
+    parsed = urllib.parse.urlparse(raw_url.strip())
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if host.startswith("m."):
+        host = host[2:]
+    vid = None
+    if host == "youtu.be":
+        vid = parsed.path.lstrip("/").split("/")[0]
+    elif host in ("youtube.com", "youtube-nocookie.com", "music.youtube.com"):
+        if parsed.path == "/watch":
+            vid = urllib.parse.parse_qs(parsed.query).get("v", [None])[0]
         else:
-            ydl_opts["format"] = (
-                "best[ext=mp4][acodec!=none][vcodec!=none]/"
-                "bestvideo+bestaudio/best"
-            )
-        ydl_opts["merge_output_format"] = "mp4"
+            parts = [p for p in parsed.path.split("/") if p]
+            if len(parts) >= 2 and parts[0] in ("shorts", "embed", "live", "v"):
+                vid = parts[1]
+    if vid and re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+        return vid
+    return None
+
+
+def build_vimeo_candidates(raw_url: str) -> List[Dict[str, Any]]:
+    candidates: List[Dict[str, Any]] = []
+    clean = strip_tracking_params(raw_url)
+    parsed = urllib.parse.urlparse(clean)
+    host = (parsed.hostname or "").lower()
+
+    embed_url = None
+    canonical_url = clean
+
+    if host in ("vimeo.com", "www.vimeo.com", "m.vimeo.com"):
+        m = re.match(r"^/(\d+)(?:/([A-Za-z0-9]+))?/?$", parsed.path)
+        if m:
+            vid, path_hash = m.group(1), m.group(2)
+            qs = urllib.parse.parse_qs(parsed.query)
+            h_val = path_hash or qs.get("h", [None])[0]
+            if h_val and re.fullmatch(r"[A-Za-z0-9]+", h_val):
+                embed_url = f"https://player.vimeo.com/video/{vid}?h={h_val}"
+            else:
+                embed_url = f"https://player.vimeo.com/video/{vid}"
+    elif host == "player.vimeo.com":
+        embed_url = clean
+        m = re.match(r"^/video/(\d+)/?$", parsed.path)
+        if m:
+            vid = m.group(1)
+            qs = urllib.parse.parse_qs(parsed.query)
+            h_val = qs.get("h", [None])[0]
+            canonical_url = f"https://vimeo.com/{vid}/{h_val}" if (h_val and re.fullmatch(r"[A-Za-z0-9]+", h_val)) else f"https://vimeo.com/{vid}"
+
+    # 1. Try player.vimeo.com FIRST (bypasses Vimeo's logged-in web client gate)
+    if embed_url:
+        candidates.append({"url": embed_url, "label": "vimeo-player", "use_impersonate": False, "player_clients": None})
+        if CHROME_IMPERSONATE_TARGET is not None:
+            candidates.append({"url": embed_url, "label": "vimeo-player-impersonate", "use_impersonate": True, "player_clients": None})
+    # 2. Fall back to main vimeo.com URL (useful if embed player is domain-locked or cookies are provided)
+    if canonical_url != embed_url:
+        candidates.append({"url": canonical_url, "label": "vimeo-web", "use_impersonate": False, "player_clients": None})
+    return candidates
+
+
+def build_instagram_candidates(raw_url: str) -> List[Dict[str, Any]]:
+    candidates: List[Dict[str, Any]] = []
+    clean = strip_tracking_params(raw_url)
+    parsed = urllib.parse.urlparse(clean)
+
+    # Resolve /share/... URLs safely to canonical /reel/ or /p/ URL when possible
+    resolved = clean
+    if parsed.path.startswith("/share/"):
+        maybe = resolve_redirect_safely(clean, max_hops=4, mobile_ua=True)
+        resolved = strip_tracking_params(maybe)
+        parsed = urllib.parse.urlparse(resolved)
+
+    # Normalize /reels/<code> -> /reel/<code>/
+    path = parsed.path
+    m = re.match(r"^/(reel|reels|p|tv)/([A-Za-z0-9_-]+)/?", path)
+    if m:
+        kind_seg = "reel" if m.group(1) == "reels" else m.group(1)
+        code = m.group(2)
+        canonical = f"https://www.instagram.com/{kind_seg}/{code}/"
+        embed_cap = f"https://www.instagram.com/{kind_seg}/{code}/embed/captioned/"
+        candidates.append({"url": canonical, "label": "ig-canonical", "use_impersonate": False, "player_clients": None})
+        if CHROME_IMPERSONATE_TARGET is not None:
+            candidates.append({"url": canonical, "label": "ig-canonical-impersonate", "use_impersonate": True, "player_clients": None})
+        candidates.append({"url": embed_cap, "label": "ig-embed", "use_impersonate": False, "player_clients": None})
     else:
-        if format_id and format_id != "best":
-            ydl_opts["format"] = (
-                f"{format_id}[acodec!=none][vcodec!=none]/"
-                "best[ext=mp4][acodec!=none][vcodec!=none]/"
-                "best[acodec!=none][vcodec!=none]/best"
-            )
-        else:
-            ydl_opts["format"] = (
-                "best[ext=mp4][acodec!=none][vcodec!=none]/"
-                "best[acodec!=none][vcodec!=none]/best"
-            )
-
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        raw_info = ydl.extract_info(url, download=True)
-        info = unwrap_single_entry(raw_info)
-
-        requested = info.get("requested_downloads") or []
-        if requested and requested[0].get("filepath") and os.path.exists(requested[0]["filepath"]):
-            return requested[0]["filepath"]
-
-        filename = ydl.prepare_filename(info)
-        if kind == "audio" or format_id == "bestaudio":
-            mp3_path = os.path.splitext(filename)[0] + ".mp3"
-            if os.path.exists(mp3_path):
-                return mp3_path
-        if os.path.exists(filename):
-            return filename
-        mp4_path = os.path.splitext(filename)[0] + ".mp4"
-        if os.path.exists(mp4_path):
-            return mp4_path
-
-        # Final fallback: pick largest downloaded file inside tmp_dir
-        candidates = [
-            os.path.join(tmp_dir, f)
-            for f in os.listdir(tmp_dir)
-            if os.path.isfile(os.path.join(tmp_dir, f)) and not f.endswith((".part", ".ytdl"))
-        ]
-        if candidates:
-            return max(candidates, key=os.path.getsize)
-        return filename
+        candidates.append({"url": resolved, "label": "ig-resolved", "use_impersonate": False, "player_clients": None})
+        if resolved != clean:
+            candidates.append({"url": clean, "label": "ig-original", "use_impersonate": False, "player_clients": None})
+        if CHROME_IMPERSONATE_TARGET is not None:
+            candidates.append({"url": resolved, "label": "ig-impersonate", "use_impersonate": True, "player_clients": None})
+    return candidates
 
 
-@app.get("/api/file/{token}")
-async def serve_ready_file(token: str):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", token):
-        raise HTTPException(status_code=404, detail="Invalid download link.")
-    entry = ready_files.get(token)
-    if not entry or not os.path.exists(entry["path"]):
-        cleanup_ready_file(token)
-        raise HTTPException(status_code=404, detail="Download link expired. Please tap Download again.")
-    return FileResponse(
-        path=entry["path"],
-        filename=entry["filename"],
-        media_type=guess_media_type(entry["path"]),
-    )
+def build_tiktok_candidates(raw_url: str) -> List[Dict[str, Any]]:
+    candidates: List[Dict[str, Any]] = []
+    clean = strip_tracking_params(raw_url)
+    parsed = urllib.parse.urlparse(clean)
+    host = (parsed.hostname or "").lower()
+
+    resolved = clean
+    if host in ("vm.tiktok.com", "vt.tiktok.com") or parsed.path.startswith("/t/"):
+        maybe = resolve_redirect_safely(clean, max_hops=4, mobile_ua=False)
+        resolved = strip_tracking_params(maybe)
+        parsed = urllib.parse.urlparse(resolved)
+
+    vid_match = re.search(r"/(?:video|photo|embed/v2)/(\d+)", parsed.path)
+    embed_url = f"https://www.tiktok.com/embed/v2/{vid_match.group(1)}" if vid_match else None
+
+    # TikTok actively blocks non-browser TLS fingerprints -> prefer Chrome impersonation when curl_cffi exists
+    if CHROME_IMPERSONATE_TARGET is not None:
+        candidates.append({"url": resolved, "label": "tiktok-impersonate", "use_impersonate": True, "player_clients": None})
+    candidates.append({"url": resolved, "label": "tiktok-default", "use_impersonate": False, "player_clients": None})
+    if embed_url and embed_url != resolved:
+        candidates.append({
+            "url": embed_url,
+            "label": "tiktok-embed",
+            "use_impersonate": CHROME_IMPERSONATE_TARGET is not None,
+            "player_clients": None,
+        })
+    elif resolved != clean:
+        candidates.append({"url": clean, "label": "tiktok-original", "use_impersonate": False, "player_clients": None})
+    return candidates
 
 
-@app.get("/api/download")
-async def download_video(
-    request: Request,
-    background_tasks: BackgroundTasks,
-    url: str = Query(...),
-    format_id: str = Query("best"),
-    kind: str = Query("video+audio"),
-    mode: str = Query("redirect"),
-):
-    ip = get_client_ip(request)
-    enforce_rate_limit(ip, "download", DOWNLOAD_RATE_LIMIT)
-    clean_url = validate_public_url(url)
-    cleanup_expired_ready_files()
+def build_youtube_candidates(raw_url: str) -> List[Dict[str, Any]]:
+    candidates: List[Dict[str, Any]] = []
+    vid = extract_youtube_id(raw_url)
+    canonical = f"https://www.youtube.com/watch?v={vid}" if vid else strip_tracking_params(raw_url)
 
-    # Zero-bandwidth shortcut: if a matching cached progressive MP4 URL exists, return it directly
-    cached = info_cache.get(clean_url)
-    if cached and kind != "audio":
-        cached_title = cached["data"].get("title") or "yt4all-video"
-        for fmt in cached["data"].get("formats", []):
-            if fmt.get("format_id") == format_id and fmt.get("direct_url"):
-                direct_link = fmt["direct_url"]
-                safe_name = sanitize_filename(f"{cached_title}.mp4", "yt4all-video.mp4")
-                if mode == "json":
-                    return JSONResponse({"url": direct_link, "filename": safe_name, "direct": True})
-                return RedirectResponse(url=direct_link, status_code=302)
+    # Attempt 1: yt-dlp default (2026.12.12 keeps tv_samsung, visionos, web_embedded) or user env override
+    candidates.append({
+        "url": canonical,
+        "label": "yt-default",
+        "use_impersonate": False,
+        "player_clients": YT_PLAYER_CLIENTS or None,
+    })
+    # Attempt 2: Explicit embed/TV fallback clients (only if env override not forced)
+    if not YT_PLAYER_CLIENTS:
+        candidates.append({
+            "url": canonical,
+            "label": "yt-fallback-clients",
+            "use_impersonate": False,
+            "player_clients": ["web_embedded", "tv_samsung", "visionos"],
+        })
+    # Attempt 3: Retry with browser impersonation if curl_cffi is available
+    if CHROME_IMPERSONATE_TARGET is not None:
+        candidates.append({
+            "url": canonical,
+            "label": "yt-impersonate",
+            "use_impersonate": True,
+            "player_clients": YT_PLAYER_CLIENTS or None,
+        })
+    return candidates
 
-    tmp_dir = tempfile.mkdtemp(prefix="yt4all_")
-    try:
-        async with download_semaphore:
-            filename = await asyncio.to_thread(run_ytdlp_download, clean_url, format_id, kind, tmp_dir)
-    except HTTPException:
-        cleanup_dir(tmp_dir)
-        raise
-    except Exception as e:
-        cleanup_dir(tmp_dir)
-        print(f"[YT4All /api/download ERROR] url={clean_url} fmt={format_id} err={e}", flush=True)
-        raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
 
-    if not filename or not os.path.exists(filename) or os.path.getsize(filename) < 1024:
-        cleanup_dir(tmp_dir)
-        raise HTTPException(status_code=500, detail="Processed file is empty or missing.")
+def build_extraction_candidates(raw_url: str, preferred: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    if is_vimeo_url(raw_url):
+        cands = build_vimeo_candidates(raw_url)
+    elif is_instagram_url(raw_url):
+        cands = build_instagram_candidates(raw_url)
+    elif is_tiktok_url(raw_url):
+        cands = build_tiktok_candidates(raw_url)
+    elif is_youtube_url(raw_url):
+        cands = build_youtube_candidates(raw_url)
+    else:
+        clean = strip_tracking_params(raw_url)
+        cands = []
+        if is_facebook_url(raw_url) and CHROME_IMPERSONATE_TARGET is not None:
+            cands.append({"url": clean, "label": "fb-impersonate", "use_impersonate": True, "player_clients": None})
+        cands.append({"url": clean, "label": "default", "use_impersonate": False, "player_clients": None})
+        if CHROME_IMPERSONATE_TARGET is not None and not is_facebook_url(raw_url):
+            cands.append({"url": clean, "label": "default-impersonate", "use_impersonate": True, "player_clients": None})
 
-    default_ext = ".mp3" if (kind == "audio" and HAS_FFMPEG) else os.path.splitext(filename)[1] or ".mp4"
-    safe_name = sanitize_filename(os.path.basename(filename), f"yt4all-video{default_ext}")
-
-    if mode == "json":
-        token = secrets.token_urlsafe(16)
-        ready_files[token] = {
-            "path": filename,
-            "filename": safe_name,
-            "tmp_dir": tmp_dir,
-            "ts": time.time(),
+    if preferred:
+        pref_item = {
+            "url": preferred["url"],
+            "label": preferred.get("label", "cached-winner"),
+            "use_impersonate": bool(preferred.get("use_impersonate", False)),
+            "player_clients": preferred.get("player_clients"),
         }
-        return JSONResponse({"url": f"/api/file/{token}", "filename": safe_name, "direct": False})
+        cands.insert(0, pref_item)
 
-    background_tasks.add_task(cleanup_dir, tmp_dir)
-    return FileResponse(
-        path=filename,
-        filename=safe_name,
-        media_type=guess_media_type(filename),
-    )
+    # Deduplicate while preserving priority order and cap total attempts
+    unique: List[Dict[str, Any]] = []
+    seen = set()
+    for c in cands:
+        key = (c["url"], c["use_impersonate"], tuple(c["player_clients"] or ()))
+        if key not in seen:
+            seen.add(key)
+            unique.append(c)
+    return unique[:MAX_FALLBACK_ATTEMPTS]
 
 
-@app.get("/api/thumbnail")
-async def download_thumbnail(request: Request, url: str = Query(...)):
-    ip = get_client_ip(request)
-    enforce_rate_limit(ip, "info", INFO_RATE_LIMIT)
-    clean_url = validate_public_url(url)
+def build_ytdlp_base_opts(
+    use_impersonate: bool = False,
+    player_clients: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Build yt-dlp options. Intentionally avoids custom User-Agent so extractors keep native headers."""
+    opts: Dict[str, Any] = {
+        "verbose": YTDLP_VERBOSE,
+        "quiet": not YTDLP_VERBOSE,
+        "no_warnings": not YTDLP_VERBOSE,
+        "noplaylist": True,
+        "sleep_requests": 1,
+        "socket_timeout": 18,
+        "retries": 1,
+    }
+    if DENO_BIN:
+        opts["js_runtimes"] = {"deno": {"path": DENO_BIN}}
+    cookie_file = find_cookie_file()
+    if cookie_file:
+        opts["cookiefile"] = cookie_file
+    if player_clients:
+        opts["extractor_args"] = {"youtube": {"player_client": list(player_clients)}}
+    if YT_PROXY:
+        opts["proxy"] = YT_PROXY
+    if use_impersonate and CHROME_IMPERSONATE_TARGET is not None:
+        opts["impersonate"] = CHROME_IMPERSONATE_TARGET
+    return opts
 
-    def fetch_bytes():
-        req = urllib.request.Request(clean_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            final_url = resp.geturl()
-            if final_url and final_url != clean_url:
-                validate_public_url(final_url)
-            ctype = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
-            if not ctype.startswith("image/"):
-                raise HTTPException(status_code=400, detail="URL is not a valid image.")
-            data = resp.read(10 * 1024 * 1024)  # 10 MB max
-            if not data:
-                raise HTTPException(status_code=400, detail="Thumbnail image was empty.")
-            return data, ctype
 
-    try:
-        img_bytes, content_type = await asyncio.to_thread(fetch_bytes)
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=400, detail="Could not download thumbnail.")
-
-    ext = "png" if "png" in content_type else ("webp" if "webp" in content_type else "jpg")
-    return StreamingResponse(
-        iter([img_bytes]),
-        media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="yt4all-thumbnail.{ext}"'},
-    )
+def is_permanent_error(err_text: str) -> bool:
+    low = (err_text or "").lower()
+    permanent_markers = (
+        "live streams cannot be downloaded",
+        "videos longer than 2 hours",
+  
