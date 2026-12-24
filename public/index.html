@@ -126,7 +126,7 @@
     }
     .primary-btn:hover { opacity: 0.94; transform: translateY(-1px); }
     .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
-    .status { margin-top: 0.8rem; font-size: 0.9rem; color: var(--muted); min-height: 1.2rem; }
+    .status { margin-top: 0.8rem; font-size: 0.9rem; color: var(--muted); min-height: 1.2rem; line-height: 1.4; }
     .status.error { color: #f87171; }
     .status.success { color: var(--success); }
 
@@ -170,6 +170,7 @@
       border-radius: 8px;
       padding: 0.4rem 0.75rem;
       text-decoration: none;
+      cursor: pointer;
     }
     .thumb-dl-btn:hover { background: rgba(124, 58, 237, 0.3); }
 
@@ -193,9 +194,46 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      min-height: 64px;
+      min-height: 68px;
     }
     .yt-button-panel small {
+      display: block;
+      margin-top: 0.55rem;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    /* Ready Download Box (fixes mobile popup blockers for non-YouTube links) */
+    .ready-box {
+      display: none;
+      margin-bottom: 1.1rem;
+      padding: 1rem;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      border-radius: 14px;
+      text-align: center;
+    }
+    .ready-box.open { display: block; }
+    .ready-box p {
+      font-size: 0.88rem;
+      color: #a7f3d0;
+      margin-bottom: 0.7rem;
+    }
+    .ready-save-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.92rem;
+      padding: 0.72rem 1.35rem;
+      border-radius: 10px;
+      text-decoration: none;
+    }
+    .ready-save-link:hover { opacity: 0.93; }
+    .ready-box small {
       display: block;
       margin-top: 0.55rem;
       font-size: 0.76rem;
@@ -276,6 +314,7 @@
       gap: 0.4rem;
     }
     .dl-btn:hover { background: var(--accent-hover); }
+    .dl-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .dl-btn.ad-unlock { background: linear-gradient(135deg, #f59e0b, #ea580c); }
     .dl-btn.ad-unlock:hover { opacity: 0.92; }
 
@@ -452,11 +491,18 @@
         </div>
       </div>
 
-      <!-- YouTube Hosted Download Button Area (p.savenow.to iframe loads here) -->
+      <!-- Hosted YouTube Download Button Area (p.savenow.to iframe loads here) -->
       <div id="ytButtonPanel" class="yt-button-panel">
         <p id="ytButtonLabel">Tap the button below to process and download your YouTube file:</p>
         <div id="ytIframeWrap" class="yt-iframe-wrap"></div>
-        <small>If the button stays stuck or shows an error, try a different quality (e.g., 720p or MP3).</small>
+        <small>If the button stays stuck or shows an error, try a different quality (such as 720p or MP3).</small>
+      </div>
+
+      <!-- Ready Download Box (guarantees non-YouTube downloads work on mobile browsers) -->
+      <div id="readyBox" class="ready-box">
+        <p id="readyLabel">Your file is ready!</p>
+        <a id="readySaveLink" class="ready-save-link" href="#">⬇ Save File</a>
+        <small id="readyHint">If the video opens in a new tab, tap the three-dot menu (⋮) and choose Download.</small>
       </div>
 
       <div class="tabs">
@@ -524,7 +570,7 @@
       </div>
 
       <p class="modal-note">
-        Watch this short sponsored video to unlock this quality. Your download button appears when the countdown ends.
+        Watch this short sponsored video to unlock this quality. Your download begins as soon as the countdown ends.
       </p>
 
       <div class="modal-actions">
@@ -542,7 +588,7 @@
       durationSeconds: 15,
 
       // 2. EASIEST: Paste your DirectLink URL here (opens in a new tab on 4K/8K click)
-      //    Note: check your ad network's policy on incentivized clicks first.
+      //    Check your ad network's policy on incentivized clicks before enabling.
       directAdUrl: "",
 
       // 3. OPTIONAL: Paste your Video VAST URL here to play real video ads inside modal
@@ -551,7 +597,7 @@
       // 4. Fallback MP4 video shown in the modal if VAST is empty or blocked
       fallbackVideoUrl: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
 
-      // 5. Hosted YouTube Button endpoint & color (no Render bandwidth used)
+      // 5. Hosted YouTube Button endpoint & color (uses 0 MB of Render bandwidth)
       ytButtonEndpoint: "https://p.savenow.to/api/button/",
       ytButtonColor: "#7c3aed"
     };
@@ -577,6 +623,12 @@
     const ytButtonLabel = document.getElementById("ytButtonLabel");
     const ytIframeWrap = document.getElementById("ytIframeWrap");
 
+    // Ready download box elements (for non-YouTube downloads)
+    const readyBox = document.getElementById("readyBox");
+    const readyLabel = document.getElementById("readyLabel");
+    const readySaveLink = document.getElementById("readySaveLink");
+    const readyHint = document.getElementById("readyHint");
+
     // Modal elements
     const adModal = document.getElementById("adModal");
     const adModalTitle = document.getElementById("adModalTitle");
@@ -584,4 +636,609 @@
     const adTimerText = document.getElementById("adTimerText");
     const adProgressFill = document.getElementById("adProgressFill");
     const adActionBtn = document.getElementById("adActionBtn");
-    const closeModalBtn = doc
+    const closeModalBtn = document.getElementById("closeModalBtn");
+
+    let currentUrl = "";
+    let currentThumbApiUrl = "";
+    let currentFormats = [];
+    let currentTab = "video";
+    let adInterval = null;
+    let pendingAction = null;
+    let deferredPrompt = null;
+
+    // PWA Registration
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = "inline-block";
+    });
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = "none";
+    });
+
+    // Safe error handler if fallback modal video cannot load
+    adVideo.addEventListener("error", () => {
+      adVideo.style.visibility = "hidden";
+    });
+
+    // Allow pressing Enter inside URL input to trigger Fetch Video
+    urlInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        fetchBtn.click();
+      }
+    });
+
+    // Safe thumbnail downloader (shows red error text instead of saving download.json)
+    thumbDlBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      if (!currentThumbApiUrl) return;
+      statusEl.textContent = "Downloading thumbnail...";
+      statusEl.className = "status";
+      try {
+        const res = await fetch(currentThumbApiUrl);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Could not download thumbnail (HTTP ${res.status}).`);
+        }
+        const blob = await res.blob();
+        const ext = blob.type.includes("png") ? "png" : (blob.type.includes("webp") ? "webp" : "jpg");
+        const objUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = objUrl;
+        a.download = `yt4all-thumbnail.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+        statusEl.textContent = "Thumbnail saved!";
+        statusEl.className = "status success";
+      } catch (err) {
+        statusEl.textContent = err.message || "Could not download thumbnail.";
+        statusEl.className = "status error";
+      }
+    });
+
+    // YouTube URL parser (handles watch, shorts, youtu.be, embed, live, m.youtube.com, music.youtube.com)
+    function extractYouTubeId(rawUrl) {
+      try {
+        const u = new URL(rawUrl.trim());
+        let host = u.hostname.toLowerCase();
+        if (host.startsWith("www.")) host = host.slice(4);
+        if (host.startsWith("m.")) host = host.slice(2);
+
+        let vid = null;
+        if (host === "youtu.be") {
+          vid = u.pathname.replace(/^\/+/, "").split("/")[0];
+        } else if (
+          host === "youtube.com" ||
+          host === "youtube-nocookie.com" ||
+          host === "music.youtube.com"
+        ) {
+          if (u.pathname === "/watch") {
+            vid = u.searchParams.get("v");
+          } else {
+            const parts = u.pathname.split("/").filter(Boolean);
+            if (parts.length >= 2 && ["shorts", "embed", "live", "v"].includes(parts[0])) {
+              vid = parts[1];
+            }
+          }
+        }
+        return vid && /^[A-Za-z0-9_-]{11}$/.test(vid) ? vid : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function isYouTubeUrl(rawUrl) {
+      try {
+        const host = new URL(rawUrl.trim()).hostname.toLowerCase();
+        return (
+          host === "youtu.be" ||
+          host === "youtube.com" ||
+          host === "youtube-nocookie.com" ||
+          host.endsWith(".youtube.com") ||
+          host.endsWith(".youtube-nocookie.com")
+        );
+      } catch {
+        return false;
+      }
+    }
+
+    function resetPanels() {
+      ytButtonPanel.classList.remove("open");
+      ytIframeWrap.innerHTML = "";
+      readyBox.classList.remove("open");
+      readySaveLink.href = "#";
+      readySaveLink.removeAttribute("download");
+      readySaveLink.removeAttribute("target");
+      readySaveLink.removeAttribute("rel");
+    }
+
+    function showYouTubeButton(videoUrl, fmtCode, label) {
+      readyBox.classList.remove("open");
+      const params = new URLSearchParams({
+        url: videoUrl,
+        f: fmtCode,
+        color: AD_CONFIG.ytButtonColor
+      });
+      if (AD_CONFIG.directAdUrl) {
+        params.set("linkUrl", AD_CONFIG.directAdUrl);
+      }
+
+      const iframe = document.createElement("iframe");
+      iframe.src = `${AD_CONFIG.ytButtonEndpoint}?${params.toString()}`;
+      iframe.style.cssText = "width:100%;max-width:260px;height:66px;border:0;overflow:hidden;border-radius:10px;";
+      iframe.setAttribute("scrolling", "no");
+      iframe.setAttribute("allowtransparency", "true");
+      iframe.title = `Download ${label}`;
+
+      ytButtonLabel.textContent = `Tap the button below to process & download (${label}):`;
+      ytIframeWrap.innerHTML = "";
+      ytIframeWrap.appendChild(iframe);
+      ytButtonPanel.classList.add("open");
+      ytButtonPanel.scrollIntoView({ behavior: "smooth", block: "center" });
+
+      statusEl.textContent = `Download button ready for ${label}. Tap it above to start.`;
+      statusEl.className = "status success";
+    }
+
+    function buildYouTubeFormats() {
+      return [
+        {
+          format_id: "8k",
+          label: "8K Ultra HD",
+          ext: "MP4",
+          kind: "video+audio",
+          size: "Hosted Button • Best Available",
+          requires_ad: true,
+          badge: "Watch Ad to Unlock",
+          is_yt_embed: true
+        },
+        {
+          format_id: "4k",
+          label: "4K Ultra HD",
+          ext: "MP4",
+          kind: "video+audio",
+          size: "Hosted Button • Best Available",
+          requires_ad: true,
+          badge: "Watch Ad to Unlock",
+          is_yt_embed: true
+        },
+        {
+          format_id: "1080",
+          label: "1080p Full HD",
+          ext: "MP4",
+          kind: "video+audio",
+          size: "Hosted Button • No Server Limit",
+          requires_ad: false,
+          badge: "Recommended",
+          is_yt_embed: true
+        },
+        {
+          format_id: "720",
+          label: "720p HD",
+          ext: "MP4",
+          kind: "video+audio",
+          size: "Hosted Button • Fast",
+          requires_ad: false,
+          badge: "Fast",
+          is_yt_embed: true
+        },
+        {
+          format_id: "480",
+          label: "480p",
+          ext: "MP4",
+          kind: "video+audio",
+          size: "Hosted Button • Compact",
+          requires_ad: false,
+          badge: "",
+          is_yt_embed: true
+        },
+        {
+          format_id: "360",
+          label: "360p",
+          ext: "MP4",
+          kind: "video+audio",
+          size: "Hosted Button • Small Size",
+          requires_ad: false,
+          badge: "",
+          is_yt_embed: true
+        },
+        {
+          format_id: "mp3",
+          label: "Audio Only (MP3)",
+          ext: "MP3",
+          kind: "audio",
+          size: "Hosted Button • Audio",
+          requires_ad: false,
+          badge: "Audio",
+          is_yt_embed: true
+        },
+        {
+          format_id: "m4a",
+          label: "Audio Only (M4A)",
+          ext: "M4A",
+          kind: "audio",
+          size: "Hosted Button • Light Audio",
+          requires_ad: false,
+          badge: "Saver",
+          is_yt_embed: true
+        }
+      ];
+    }
+
+    // Local History Helpers
+    function loadHistory() {
+      try {
+        return JSON.parse(localStorage.getItem("yt4all_history") || "[]");
+      } catch {
+        return [];
+      }
+    }
+    function saveHistory(entry) {
+      const list = loadHistory().filter((item) => item.url !== entry.url);
+      list.unshift(entry);
+      localStorage.setItem("yt4all_history", JSON.stringify(list.slice(0, 10)));
+      renderHistory();
+    }
+    function renderHistory() {
+      const list = loadHistory();
+      if (!list.length) {
+        historyCard.style.display = "none";
+        return;
+      }
+      historyCard.style.display = "block";
+      historyList.innerHTML = "";
+      list.forEach((item) => {
+        const div = document.createElement("div");
+        div.className = "history-item";
+        div.innerHTML = `<span>${escapeHtml(item.title)}</span><small>Refetch</small>`;
+        div.addEventListener("click", () => {
+          urlInput.value = item.url;
+          fetchBtn.click();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+        historyList.appendChild(div);
+      });
+    }
+    clearHistoryBtn.addEventListener("click", () => {
+      localStorage.removeItem("yt4all_history");
+      renderHistory();
+    });
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+    renderHistory();
+
+    pasteBtn.addEventListener("click", async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        urlInput.value = text;
+      } catch {
+        statusEl.textContent = "Clipboard permission denied. Long-press the box and tap Paste.";
+        statusEl.className = "status error";
+      }
+    });
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentTab = btn.dataset.tab;
+        renderFormats();
+      });
+    });
+
+    fetchBtn.addEventListener("click", async () => {
+      const url = urlInput.value.trim();
+      if (!url || !/^https?:\/\//i.test(url)) {
+        statusEl.textContent = "Please paste a valid http:// or https:// video link.";
+        statusEl.className = "status error";
+        return;
+      }
+
+      resetPanels();
+      previewCard.style.display = "none";
+
+      // Route YouTube & Shorts directly to the hosted Button widget (bypasses blocked Render IP)
+      if (isYouTubeUrl(url)) {
+        const vid = extractYouTubeId(url);
+        const canonicalUrl = vid ? `https://www.youtube.com/watch?v=${vid}` : url;
+        const thumbUrl = vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : "";
+
+        currentUrl = canonicalUrl;
+        currentFormats = buildYouTubeFormats();
+
+        thumb.src = thumbUrl;
+        thumb.style.display = thumbUrl ? "block" : "none";
+        if (thumbUrl) {
+          currentThumbApiUrl = `/api/thumbnail?url=${encodeURIComponent(thumbUrl)}`;
+          thumbDlBtn.href = currentThumbApiUrl;
+          thumbDlBtn.style.display = "inline-flex";
+        } else {
+          currentThumbApiUrl = "";
+          thumbDlBtn.style.display = "none";
+        }
+
+        titleEl.textContent = vid ? `YouTube Video (${vid})` : "YouTube Video";
+        metaEl.textContent = "YouTube • Select a quality below to load the download button";
+
+        saveHistory({ url: canonicalUrl, title: titleEl.textContent });
+        renderFormats();
+        previewCard.style.display = "block";
+        statusEl.textContent = "YouTube link ready! Pick a quality below to load the download button.";
+        statusEl.className = "status success";
+        return;
+      }
+
+      // Non-YouTube links (Instagram, Vimeo, TikTok, direct MP4) use your Render backend
+      fetchBtn.disabled = true;
+      statusEl.textContent = "Fetching video info & available qualities...";
+      statusEl.className = "status";
+
+      try {
+        const res = await fetch("/api/info", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || `Server error (HTTP ${res.status}). Wait a moment and retry.`);
+        }
+
+        currentUrl = url;
+        currentFormats = data.formats || [];
+
+        thumb.src = data.thumbnail || "";
+        thumb.style.display = data.thumbnail ? "block" : "none";
+        if (data.thumbnail) {
+          currentThumbApiUrl = `/api/thumbnail?url=${encodeURIComponent(data.thumbnail)}`;
+          thumbDlBtn.href = currentThumbApiUrl;
+          thumbDlBtn.style.display = "inline-flex";
+        } else {
+          currentThumbApiUrl = "";
+          thumbDlBtn.style.display = "none";
+        }
+
+        titleEl.textContent = data.title || "Video";
+        metaEl.textContent = `${data.extractor || "Web"}${data.duration ? " • " + data.duration : ""}`;
+
+        saveHistory({ url, title: titleEl.textContent });
+        renderFormats();
+        previewCard.style.display = "block";
+        statusEl.textContent = "Select your preferred quality below.";
+        statusEl.className = "status success";
+      } catch (err) {
+        statusEl.textContent = err.message || "Could not fetch video info.";
+        statusEl.className = "status error";
+      } finally {
+        fetchBtn.disabled = false;
+      }
+    });
+
+    function renderFormats() {
+      formatsEl.innerHTML = "";
+      const filtered = currentFormats.filter((f) =>
+        currentTab === "audio" ? f.kind === "audio" : f.kind !== "audio"
+      );
+
+      if (!filtered.length) {
+        formatsEl.innerHTML = `<div class="status">No formats available in this tab.</div>`;
+        return;
+      }
+
+      filtered.forEach((f) => {
+        const item = document.createElement("div");
+        item.className = `format-item ${f.requires_ad ? "locked" : ""}`;
+
+        const badgeHtml = f.badge
+          ? `<span class="badge ${f.requires_ad ? "ad-badge" : ""}">${escapeHtml(f.badge)}</span>`
+          : "";
+
+        const btnText = f.requires_ad
+          ? "▶ Watch Ad & Unlock"
+          : (f.is_yt_embed ? "Get Button" : "⬇ Download");
+
+        item.innerHTML = `
+          <div class="format-left">
+            <span class="ext-pill">${escapeHtml(f.ext)}</span>
+            <div class="format-info">
+              <strong>${escapeHtml(f.label)} ${badgeHtml}</strong>
+              <small>${escapeHtml(f.size)}</small>
+            </div>
+          </div>
+          <button class="dl-btn ${f.requires_ad ? "ad-unlock" : ""}" type="button">
+            ${btnText}
+          </button>
+        `;
+
+        const actionBtn = item.querySelector(".dl-btn");
+        actionBtn.addEventListener("click", () => {
+          const runAction = () => {
+            if (f.is_yt_embed) {
+              showYouTubeButton(currentUrl, f.format_id, f.label);
+            } else {
+              const dlUrl = `/api/download?url=${encodeURIComponent(currentUrl)}&format_id=${encodeURIComponent(f.format_id)}&kind=${encodeURIComponent(f.kind)}`;
+              triggerDownload(dlUrl, actionBtn, btnText);
+            }
+          };
+
+          if (f.requires_ad) {
+            openRewardedAdModal(f.label, runAction);
+          } else {
+            runAction();
+          }
+        });
+
+        formatsEl.appendChild(item);
+      });
+    }
+
+    // Prevents download.json errors and handles mobile Chrome popup blockers cleanly
+    async function triggerDownload(dlUrl, btnEl, originalLabel) {
+      ytButtonPanel.classList.remove("open");
+      readyBox.classList.remove("open");
+
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Preparing...";
+      }
+      statusEl.textContent = "Preparing your download... please wait.";
+      statusEl.className = "status";
+
+      try {
+        const sep = dlUrl.includes("?") ? "&" : "?";
+        const res = await fetch(`${dlUrl}${sep}mode=json`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.url) {
+          throw new Error(data.detail || `Download failed (HTTP ${res.status}).`);
+        }
+
+        const safeFileName = data.filename || "video.mp4";
+        readySaveLink.href = data.url;
+        if (data.direct) {
+          readySaveLink.removeAttribute("download");
+          readySaveLink.setAttribute("target", "_blank");
+          readySaveLink.setAttribute("rel", "noopener");
+          readySaveLink.textContent = "⬇ Open / Save Video";
+          readyLabel.textContent = `Ready: ${safeFileName}`;
+          readyHint.textContent = "Tap the green button above. If it plays in a new tab, tap the three-dot menu (⋮) and choose Download.";
+        } else {
+          readySaveLink.removeAttribute("target");
+          readySaveLink.removeAttribute("rel");
+          readySaveLink.setAttribute("download", safeFileName);
+          readySaveLink.textContent = `⬇ Save ${safeFileName}`;
+          readyLabel.textContent = "Your file is ready to save!";
+          readyHint.textContent = "If the download doesn't start automatically, tap the green button above.";
+        }
+
+        readyBox.classList.add("open");
+        readyBox.scrollIntoView({ behavior: "smooth", block: "center" });
+
+        statusEl.textContent = "Download ready! Starting now (or tap the green button above).";
+        statusEl.className = "status success";
+
+        // Attempt automatic same-origin download immediately (safe from popup blockers)
+        if (!data.direct) {
+          const a = document.createElement("a");
+          a.href = data.url;
+          a.download = safeFileName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+      } catch (err) {
+        statusEl.textContent = err.message || "Download failed. Please try again.";
+        statusEl.className = "status error";
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = originalLabel;
+        }
+      }
+    }
+
+    // Lightweight VAST XML media resolver (supports Video VAST)
+    async function resolveAdVideoUrl() {
+      if (!AD_CONFIG.vastTagUrl) return AD_CONFIG.fallbackVideoUrl;
+      try {
+        const res = await fetch(AD_CONFIG.vastTagUrl);
+        const xmlText = await res.text();
+        const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+        const mediaFiles = Array.from(doc.querySelectorAll("MediaFile"));
+        const mp4 = mediaFiles.find((m) => (m.getAttribute("type") || "").includes("mp4")) || mediaFiles[0];
+        if (mp4 && mp4.textContent && mp4.textContent.trim().startsWith("http")) {
+          doc.querySelectorAll("Impression").forEach((imp) => {
+            const impUrl = imp.textContent && imp.textContent.trim();
+            if (impUrl && impUrl.startsWith("http")) new Image().src = impUrl;
+          });
+          return mp4.textContent.trim();
+        }
+      } catch {
+        // Fallback to default video if CORS or VAST fill fails
+      }
+      return AD_CONFIG.fallbackVideoUrl;
+    }
+
+    async function openRewardedAdModal(qualityLabel, onComplete) {
+      if (AD_CONFIG.directAdUrl) {
+        window.open(AD_CONFIG.directAdUrl, "_blank", "noopener");
+      }
+
+      pendingAction = onComplete;
+      adModalTitle.textContent = `Unlock ${qualityLabel}`;
+      adVideo.style.visibility = "visible";
+      adModal.classList.add("open");
+
+      const total = AD_CONFIG.durationSeconds;
+      let remaining = total;
+
+      adProgressFill.style.width = "0%";
+      adTimerText.textContent = `Reward in ${remaining}s`;
+      adActionBtn.disabled = true;
+      adActionBtn.textContent = `Watching video (${remaining}s)...`;
+
+      const videoSrc = await resolveAdVideoUrl();
+      adVideo.src = videoSrc;
+      adVideo.currentTime = 0;
+      adVideo.play().catch(() => {});
+
+      clearInterval(adInterval);
+      adInterval = setInterval(() => {
+        remaining -= 1;
+        const pct = Math.min(100, ((total - remaining) / total) * 100);
+        adProgressFill.style.width = `${pct}%`;
+
+        if (remaining > 0) {
+          adTimerText.textContent = `Reward in ${remaining}s`;
+          adActionBtn.textContent = `Watching video (${remaining}s)...`;
+        } else {
+          clearInterval(adInterval);
+          adTimerText.textContent = "Unlocked!";
+          adActionBtn.disabled = false;
+          adActionBtn.textContent = "Unlocking Download...";
+
+          const action = pendingAction;
+          setTimeout(() => {
+            closeAdModal();
+            if (typeof action === "function") action();
+          }, 700);
+        }
+      }, 1000);
+    }
+
+    function closeAdModal() {
+      clearInterval(adInterval);
+      adVideo.pause();
+      adVideo.src = "";
+      adModal.classList.remove("open");
+      pendingAction = null;
+    }
+
+    closeModalBtn.addEventListener("click", closeAdModal);
+    adActionBtn.addEventListener("click", () => {
+      if (!adActionBtn.disabled && typeof pendingAction === "function") {
+        const action = pendingAction;
+        closeAdModal();
+        action();
+      }
+    });
+  </script>
+
+  <!-- ======================================================================= -->
+  <!-- STEP E (OPTIONAL): PASTE HILLTOPADS VIDEO SLIDER / IN-PAGE PUSH /       -->
+  <!-- MULTITAG SCRIPT RIGHT ABOVE </body>                                     -->
+  <!-- ======================================================================= -->
+
+</body>
+</html>
