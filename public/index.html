@@ -73,13 +73,17 @@
     .yt-button-panel.open { display: block; }
     .yt-button-panel p { font-size: 0.86rem; color: #ddd6fe; margin-bottom: 0.7rem; }
     .yt-iframe-wrap { display: flex; justify-content: center; align-items: center; min-height: 68px; }
-    .yt-button-panel small { display: block; margin-top: 0.55rem; font-size: 0.76rem; color: var(--muted); }
+    .yt-button-panel small { display: block; margin-top: 0.55rem; font-size: 0.76rem; color: var(--muted); line-height: 1.4; }
 
     .ready-box { display: none; margin-bottom: 1.1rem; padding: 1.1rem; background: rgba(16, 185, 129, 0.16); border: 2px solid rgba(16, 185, 129, 0.75); border-radius: 14px; text-align: center; box-shadow: 0 0 24px rgba(16, 185, 129, 0.22); }
     .ready-box.open { display: block; }
     .ready-box p { font-size: 0.92rem; font-weight: 600; color: #a7f3d0; margin-bottom: 0.75rem; word-break: break-word; }
-    .ready-save-link { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; background: linear-gradient(135deg, #10b981, #059669); color: #fff; font-weight: 700; font-size: 0.96rem; padding: 0.8rem 1.5rem; border-radius: 10px; text-decoration: none; }
+    .ready-actions { display: flex; gap: 0.6rem; justify-content: center; flex-wrap: wrap; }
+    .ready-save-link { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; background: linear-gradient(135deg, #10b981, #059669); color: #fff; font-weight: 700; font-size: 0.95rem; padding: 0.78rem 1.4rem; border-radius: 10px; text-decoration: none; border: none; cursor: pointer; }
     .ready-save-link:hover { opacity: 0.93; }
+    .ready-server-btn { display: none; align-items: center; justify-content: center; gap: 0.4rem; background: rgba(124, 58, 237, 0.9); color: #fff; font-weight: 600; font-size: 0.9rem; padding: 0.78rem 1.25rem; border-radius: 10px; border: 1px solid rgba(196, 181, 253, 0.45); cursor: pointer; }
+    .ready-server-btn:hover { background: var(--accent-hover); }
+    .ready-server-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .ready-box small { display: block; margin-top: 0.65rem; font-size: 0.8rem; color: #d1fae5; line-height: 1.4; }
 
     .tabs { display: flex; gap: 0.5rem; border-bottom: 1px solid var(--border); padding-bottom: 0.75rem; margin-bottom: 1rem; }
@@ -180,13 +184,16 @@
       <div id="ytButtonPanel" class="yt-button-panel">
         <p id="ytButtonLabel">Tap the button below to process and download your YouTube file:</p>
         <div id="ytIframeWrap" class="yt-iframe-wrap"></div>
-        <small>If the button stays stuck or shows an error, try a different quality (such as 720p or MP3).</small>
+        <small>Note: This free YouTube button is hosted by a third party (p.savenow.to) that may open an ad tab when tapped. Close that extra tab and stay here for your file, or try 720p / MP3 if it stalls.</small>
       </div>
 
       <div id="readyBox" class="ready-box">
         <p id="readyLabel">Your file is ready!</p>
-        <a id="readySaveLink" class="ready-save-link" href="#">⬇ Save File</a>
-        <small id="readyHint">If the video opens in a new tab, tap the three-dot menu (⋮) and choose Download.</small>
+        <div class="ready-actions">
+          <a id="readySaveLink" class="ready-save-link" href="#">⬇ Save File</a>
+          <button id="readyServerBtn" class="ready-server-btn" type="button">⬇ Force Download MP4 (Server)</button>
+        </div>
+        <small id="readyHint">If the video opens in a new tab, tap the three-dot menu (⋮) and choose Download, or tap Force Download MP4.</small>
       </div>
 
       <div class="tabs">
@@ -268,7 +275,9 @@
       vastTagUrl: "",
       fallbackVideoUrl: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
       ytButtonEndpoint: "https://p.savenow.to/api/button/",
-      ytButtonColor: "#7c3aed"
+      ytButtonColor: "#7c3aed",
+      // Set to true to test blocking random popup tabs from p.savenow.to (may also block downloads if widget requires popups)
+      blockYtPopups: false
     };
 
     const urlInput = document.getElementById("urlInput");
@@ -294,6 +303,7 @@
     const readyBox = document.getElementById("readyBox");
     const readyLabel = document.getElementById("readyLabel");
     const readySaveLink = document.getElementById("readySaveLink");
+    const readyServerBtn = document.getElementById("readyServerBtn");
     const readyHint = document.getElementById("readyHint");
 
     const adModal = document.getElementById("adModal");
@@ -308,6 +318,7 @@
     let currentThumbApiUrl = "";
     let currentFormats = [];
     let currentTab = "video";
+    let lastDlBaseUrl = "";
     let adInterval = null;
     let pendingAction = null;
     let deferredPrompt = null;
@@ -332,6 +343,12 @@
 
     urlInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); fetchBtn.click(); }
+    });
+
+    readyServerBtn.addEventListener("click", () => {
+      if (!lastDlBaseUrl) return;
+      const sep = lastDlBaseUrl.includes("?") ? "&" : "?";
+      triggerDownload(`${lastDlBaseUrl}${sep}server=1`, readyServerBtn, "⬇ Force Download MP4 (Server)");
     });
 
     thumbDlBtn.addEventListener("click", async (e) => {
@@ -400,6 +417,8 @@
       readySaveLink.removeAttribute("target");
       readySaveLink.removeAttribute("rel");
       readySaveLink.removeAttribute("referrerpolicy");
+      readyServerBtn.style.display = "none";
+      lastDlBaseUrl = "";
     }
 
     function showYouTubeButton(videoUrl, fmtCode, label) {
@@ -412,6 +431,9 @@
       iframe.style.cssText = "width:100%;max-width:260px;height:66px;border:0;overflow:hidden;border-radius:10px;";
       iframe.setAttribute("scrolling", "no");
       iframe.setAttribute("allowtransparency", "true");
+      if (AD_CONFIG.blockYtPopups) {
+        iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-downloads allow-forms");
+      }
       fetch("/api/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: "youtube", action: "button", detail: fmtCode }) }).catch(() => {});
       iframe.title = `Download ${label}`;
 
@@ -605,6 +627,7 @@
               showYouTubeButton(currentUrl, f.format_id, f.label);
             } else {
               const dlUrl = `/api/download?url=${encodeURIComponent(currentUrl)}&format_id=${encodeURIComponent(f.format_id)}&kind=${encodeURIComponent(f.kind)}`;
+              lastDlBaseUrl = dlUrl;
               triggerDownload(dlUrl, actionBtn, btnText);
             }
           };
@@ -618,7 +641,7 @@
 
     async function triggerDownload(dlUrl, btnEl, originalLabel) {
       ytButtonPanel.classList.remove("open");
-      readyBox.classList.remove("open");
+      if (btnEl !== readyServerBtn) readyBox.classList.remove("open");
 
       if (btnEl) {
         btnEl.disabled = true;
@@ -644,9 +667,10 @@
           readySaveLink.setAttribute("rel", "noopener noreferrer");
           readySaveLink.setAttribute("referrerpolicy", "no-referrer");
           readySaveLink.textContent = "⬇ Open / Save Video";
+          readyServerBtn.style.display = "inline-flex";
           readyLabel.textContent = `Ready: ${safeFileName}`;
-          readyHint.textContent = "Tap the green button above to open the video. In the new tab, tap the three-dot menu (⋮) → Download to save it.";
-          statusEl.textContent = "Link ready! Tap the green 'Open / Save Video' button below.";
+          readyHint.textContent = "If Open / Save Video fails or just plays in a tab, tap Force Download MP4 (Server) to save the file directly.";
+          statusEl.textContent = "Link ready! Tap Open / Save Video or Force Download MP4 (Server).";
           statusEl.className = "status success";
         } else {
           readySaveLink.removeAttribute("target");
@@ -654,9 +678,10 @@
           readySaveLink.removeAttribute("referrerpolicy");
           readySaveLink.setAttribute("download", safeFileName);
           readySaveLink.textContent = `⬇ Save ${safeFileName}`;
+          readyServerBtn.style.display = "none";
           readyLabel.textContent = "Your file is ready to save!";
-          readyHint.textContent = "If the download doesn't start automatically, tap the green button above.";
-          statusEl.textContent = "Download ready! Starting now (or tap the green button below).";
+          readyHint.textContent = "If the download doesn't start automatically, tap the green Save button above.";
+          statusEl.textContent = "Download ready! Saving now (or tap the green button below).";
           statusEl.className = "status success";
         }
 
