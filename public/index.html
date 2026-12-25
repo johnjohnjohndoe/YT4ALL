@@ -36,327 +36,82 @@
       padding: 1.5rem 1rem 4rem;
     }
     .container { width: 100%; max-width: 760px; }
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 1.75rem;
-    }
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.6rem;
-      font-size: 1.6rem;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-    }
-    .brand-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 11px;
-      background: linear-gradient(135deg, #8b5cf6, #ec4899);
-      display: grid;
-      place-items: center;
-      font-size: 1.15rem;
-    }
-    .install-btn {
-      display: none;
-      background: rgba(255, 255, 255, 0.1);
-      color: #fff;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 0.45rem 0.85rem;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.75rem; }
+    .brand { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-icon { width: 38px; height: 38px; border-radius: 11px; background: linear-gradient(135deg, #8b5cf6, #ec4899); display: grid; place-items: center; font-size: 1.15rem; }
+    .install-btn { display: none; background: rgba(255, 255, 255, 0.1); color: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 0.45rem 0.85rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
     .hero { text-align: center; margin-bottom: 1.75rem; }
     .hero h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); margin-bottom: 0.5rem; }
     .hero p { color: var(--muted); font-size: 0.96rem; max-width: 560px; margin: 0 auto; }
 
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 1.4rem;
-      backdrop-filter: blur(14px);
-      margin-bottom: 1.25rem;
-    }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 1.4rem; backdrop-filter: blur(14px); margin-bottom: 1.25rem; }
     .input-group { display: flex; gap: 0.6rem; flex-wrap: wrap; }
-    .url-wrap {
-      flex: 1;
-      min-width: 220px;
-      display: flex;
-      align-items: center;
-      background: rgba(0, 0, 0, 0.35);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 0 0.75rem;
-    }
+    .url-wrap { flex: 1; min-width: 220px; display: flex; align-items: center; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border); border-radius: 12px; padding: 0 0.75rem; }
     .url-wrap:focus-within { border-color: var(--accent); }
-    .url-wrap input {
-      flex: 1;
-      background: transparent;
-      border: none;
-      color: var(--text);
-      padding: 0.9rem 0.5rem;
-      font-size: 1rem;
-      outline: none;
-    }
-    .paste-btn {
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.4rem 0.7rem;
-      font-size: 0.8rem;
-      cursor: pointer;
-    }
+    .url-wrap input { flex: 1; background: transparent; border: none; color: var(--text); padding: 0.9rem 0.5rem; font-size: 1rem; outline: none; }
+    .paste-btn { background: rgba(255, 255, 255, 0.08); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.7rem; font-size: 0.8rem; cursor: pointer; }
     .paste-btn:hover { background: rgba(255, 255, 255, 0.14); }
-    .primary-btn {
-      background: linear-gradient(135deg, #7c3aed, #6366f1);
-      color: #fff;
-      border: none;
-      border-radius: 12px;
-      padding: 0.9rem 1.5rem;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.15s, opacity 0.15s;
-    }
+    .primary-btn { background: linear-gradient(135deg, #7c3aed, #6366f1); color: #fff; border: none; border-radius: 12px; padding: 0.9rem 1.5rem; font-size: 1rem; font-weight: 600; cursor: pointer; transition: transform 0.15s, opacity 0.15s; }
     .primary-btn:hover { opacity: 0.94; transform: translateY(-1px); }
     .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
     .status { margin-top: 0.8rem; font-size: 0.9rem; color: var(--muted); min-height: 1.2rem; line-height: 1.4; }
     .status.error { color: #f87171; }
     .status.success { color: var(--success); }
 
-    /* Ad Banner Slot (auto-collapses if empty) */
-    .ad-banner-slot {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      margin: 1rem 0;
-      min-height: 0;
-      overflow: hidden;
-    }
+    .ad-banner-slot { display: flex; justify-content: center; align-items: center; margin: 1rem 0; min-height: 0; overflow: hidden; }
 
     .preview { display: none; }
-    .preview-header {
-      display: flex;
-      gap: 1.1rem;
-      align-items: center;
-      margin-bottom: 1.2rem;
-      flex-wrap: wrap;
-    }
-    .preview img {
-      width: 180px;
-      height: 102px;
-      border-radius: 12px;
-      object-fit: cover;
-      border: 1px solid var(--border);
-    }
+    .preview-header { display: flex; gap: 1.1rem; align-items: center; margin-bottom: 1.2rem; flex-wrap: wrap; }
+    .preview img { width: 180px; height: 102px; border-radius: 12px; object-fit: cover; border: 1px solid var(--border); }
     .preview-meta { flex: 1; min-width: 200px; }
     .preview-meta h2 { font-size: 1.08rem; line-height: 1.35; margin-bottom: 0.35rem; }
     .preview-meta span { font-size: 0.85rem; color: var(--muted); display: block; margin-bottom: 0.65rem; }
-    .thumb-dl-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: #c4b5fd;
-      background: rgba(124, 58, 237, 0.18);
-      border: 1px solid rgba(124, 58, 237, 0.35);
-      border-radius: 8px;
-      padding: 0.4rem 0.75rem;
-      text-decoration: none;
-      cursor: pointer;
-    }
+    .thumb-dl-btn { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; font-weight: 600; color: #c4b5fd; background: rgba(124, 58, 237, 0.18); border: 1px solid rgba(124, 58, 237, 0.35); border-radius: 8px; padding: 0.4rem 0.75rem; text-decoration: none; cursor: pointer; }
     .thumb-dl-btn:hover { background: rgba(124, 58, 237, 0.3); }
 
-    /* Hosted YouTube Button Panel (p.savenow.to iframe loads here) */
-    .yt-button-panel {
-      display: none;
-      margin-bottom: 1.1rem;
-      padding: 1rem;
-      background: rgba(124, 58, 237, 0.12);
-      border: 1px solid rgba(124, 58, 237, 0.4);
-      border-radius: 14px;
-      text-align: center;
-    }
+    .yt-button-panel { display: none; margin-bottom: 1.1rem; padding: 1rem; background: rgba(124, 58, 237, 0.12); border: 1px solid rgba(124, 58, 237, 0.4); border-radius: 14px; text-align: center; }
     .yt-button-panel.open { display: block; }
-    .yt-button-panel p {
-      font-size: 0.86rem;
-      color: #ddd6fe;
-      margin-bottom: 0.7rem;
-    }
-    .yt-iframe-wrap {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 68px;
-    }
-    .yt-button-panel small {
-      display: block;
-      margin-top: 0.55rem;
-      font-size: 0.76rem;
-      color: var(--muted);
-    }
+    .yt-button-panel p { font-size: 0.86rem; color: #ddd6fe; margin-bottom: 0.7rem; }
+    .yt-iframe-wrap { display: flex; justify-content: center; align-items: center; min-height: 68px; }
+    .yt-button-panel small { display: block; margin-top: 0.55rem; font-size: 0.76rem; color: var(--muted); }
 
-    /* Ready Download Box (fixes mobile popup blockers for non-YouTube links) */
-    .ready-box {
-      display: none;
-      margin-bottom: 1.1rem;
-      padding: 1rem;
-      background: rgba(16, 185, 129, 0.12);
-      border: 1px solid rgba(16, 185, 129, 0.45);
-      border-radius: 14px;
-      text-align: center;
-    }
+    .ready-box { display: none; margin-bottom: 1.1rem; padding: 1rem; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 14px; text-align: center; }
     .ready-box.open { display: block; }
-    .ready-box p {
-      font-size: 0.88rem;
-      color: #a7f3d0;
-      margin-bottom: 0.7rem;
-    }
-    .ready-save-link {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.4rem;
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #fff;
-      font-weight: 700;
-      font-size: 0.92rem;
-      padding: 0.72rem 1.35rem;
-      border-radius: 10px;
-      text-decoration: none;
-    }
+    .ready-box p { font-size: 0.88rem; color: #a7f3d0; margin-bottom: 0.7rem; }
+    .ready-save-link { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; background: linear-gradient(135deg, #10b981, #059669); color: #fff; font-weight: 700; font-size: 0.92rem; padding: 0.72rem 1.35rem; border-radius: 10px; text-decoration: none; }
     .ready-save-link:hover { opacity: 0.93; }
-    .ready-box small {
-      display: block;
-      margin-top: 0.55rem;
-      font-size: 0.76rem;
-      color: var(--muted);
-    }
+    .ready-box small { display: block; margin-top: 0.55rem; font-size: 0.76rem; color: var(--muted); }
 
-    .tabs {
-      display: flex;
-      gap: 0.5rem;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 0.75rem;
-      margin-bottom: 1rem;
-    }
-    .tab-btn {
-      background: transparent;
-      color: var(--muted);
-      border: none;
-      padding: 0.45rem 0.9rem;
-      border-radius: 8px;
-      font-weight: 600;
-      cursor: pointer;
-    }
+    .tabs { display: flex; gap: 0.5rem; border-bottom: 1px solid var(--border); padding-bottom: 0.75rem; margin-bottom: 1rem; }
+    .tab-btn { background: transparent; color: var(--muted); border: none; padding: 0.45rem 0.9rem; border-radius: 8px; font-weight: 600; cursor: pointer; }
     .tab-btn.active { background: rgba(124, 58, 237, 0.22); color: #c4b5fd; }
 
     .formats { display: flex; flex-direction: column; gap: 0.75rem; }
-    .format-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: rgba(0, 0, 0, 0.28);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 0.85rem 1rem;
-      gap: 1rem;
-      flex-wrap: wrap;
-    }
-    .format-item.locked {
-      border-color: rgba(245, 158, 11, 0.45);
-      background: linear-gradient(90deg, rgba(245, 158, 11, 0.1), rgba(0, 0, 0, 0.28));
-    }
+    .format-item { display: flex; justify-content: space-between; align-items: center; background: rgba(0, 0, 0, 0.28); border: 1px solid var(--border); border-radius: 12px; padding: 0.85rem 1rem; gap: 1rem; flex-wrap: wrap; }
+    .format-item.locked { border-color: rgba(245, 158, 11, 0.45); background: linear-gradient(90deg, rgba(245, 158, 11, 0.1), rgba(0, 0, 0, 0.28)); }
     .format-left { display: flex; align-items: center; gap: 0.8rem; }
-    .ext-pill {
-      font-size: 0.75rem;
-      font-weight: 700;
-      padding: 0.35rem 0.55rem;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.08);
-      color: #e2e8f0;
-    }
-    .format-info strong {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.96rem;
-      flex-wrap: wrap;
-    }
-    .badge {
-      font-size: 0.72rem;
-      padding: 0.18rem 0.5rem;
-      border-radius: 999px;
-      background: rgba(124, 58, 237, 0.25);
-      color: #ddd6fe;
-      font-weight: 600;
-    }
+    .ext-pill { font-size: 0.75rem; font-weight: 700; padding: 0.35rem 0.55rem; border-radius: 8px; background: rgba(255, 255, 255, 0.08); color: #e2e8f0; }
+    .format-info strong { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.96rem; flex-wrap: wrap; }
+    .badge { font-size: 0.72rem; padding: 0.18rem 0.5rem; border-radius: 999px; background: rgba(124, 58, 237, 0.25); color: #ddd6fe; font-weight: 600; }
     .badge.ad-badge { background: var(--gold-bg); color: #fcd34d; }
     .format-info small { display: block; color: var(--muted); margin-top: 0.2rem; font-size: 0.82rem; }
-    .dl-btn {
-      padding: 0.6rem 1.15rem;
-      font-size: 0.88rem;
-      background: var(--accent);
-      color: #fff;
-      border: none;
-      border-radius: 10px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-    }
+    .dl-btn { padding: 0.6rem 1.15rem; font-size: 0.88rem; background: var(--accent); color: #fff; border: none; border-radius: 10px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; }
     .dl-btn:hover { background: var(--accent-hover); }
     .dl-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .dl-btn.ad-unlock { background: linear-gradient(135deg, #f59e0b, #ea580c); }
     .dl-btn.ad-unlock:hover { opacity: 0.92; }
 
-    /* Local History */
     .history-card { display: none; }
-    .section-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 0.85rem;
-    }
+    .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; }
     .section-head h3 { font-size: 1rem; }
-    .clear-btn {
-      background: transparent;
-      border: none;
-      color: var(--muted);
-      font-size: 0.82rem;
-      cursor: pointer;
-    }
+    .clear-btn { background: transparent; border: none; color: var(--muted); font-size: 0.82rem; cursor: pointer; }
     .clear-btn:hover { color: #f87171; }
     .history-list { display: flex; flex-direction: column; gap: 0.55rem; }
-    .history-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 0.6rem 0.8rem;
-      background: rgba(0, 0, 0, 0.22);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      cursor: pointer;
-    }
+    .history-item { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.6rem 0.8rem; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
     .history-item:hover { border-color: var(--accent); }
-    .history-item span {
-      font-size: 0.88rem;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .history-item span { font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .history-item small { color: var(--muted); font-size: 0.76rem; flex-shrink: 0; }
 
-    /* SEO & FAQ */
     .seo-card h3 { font-size: 1.08rem; margin-bottom: 0.75rem; }
     .faq-item { border-top: 1px solid var(--border); padding: 0.85rem 0; }
     .faq-item:first-of-type { border-top: none; padding-top: 0.25rem; }
@@ -364,86 +119,18 @@
     .faq-item p { font-size: 0.86rem; color: var(--muted); line-height: 1.5; }
     footer { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 1.5rem; }
 
-    /* Rewarded Video Ad Modal */
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(5, 6, 15, 0.86);
-      backdrop-filter: blur(8px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 1rem;
-      z-index: 1000;
-    }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(5, 6, 15, 0.86); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; padding: 1rem; z-index: 1000; }
     .modal-overlay.open { display: flex; }
-    .modal {
-      width: 100%;
-      max-width: 520px;
-      background: #13162b;
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 1.4rem;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-    }
-    .modal-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 0.9rem;
-    }
+    .modal { width: 100%; max-width: 520px; background: #13162b; border: 1px solid var(--border); border-radius: 18px; padding: 1.4rem; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
+    .modal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem; }
     .modal-top h3 { font-size: 1.1rem; }
     .close-btn { background: transparent; border: none; color: var(--muted); font-size: 1.4rem; cursor: pointer; }
-    .ad-video-box {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 16 / 9;
-      background: #000;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      margin-bottom: 0.9rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
+    .ad-video-box { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); margin-bottom: 0.9rem; display: flex; align-items: center; justify-content: center; }
     .ad-video-box video { width: 100%; height: 100%; object-fit: cover; }
-    .ad-badge-overlay {
-      position: absolute;
-      top: 10px;
-      left: 10px;
-      background: rgba(0, 0, 0, 0.72);
-      color: #fcd34d;
-      font-size: 0.75rem;
-      font-weight: 700;
-      padding: 0.25rem 0.55rem;
-      border-radius: 6px;
-    }
-    .ad-timer-overlay {
-      position: absolute;
-      bottom: 10px;
-      right: 10px;
-      background: rgba(0, 0, 0, 0.78);
-      color: #fff;
-      font-size: 0.82rem;
-      font-weight: 600;
-      padding: 0.3rem 0.65rem;
-      border-radius: 999px;
-    }
-    .ad-progress-bar {
-      width: 100%;
-      height: 6px;
-      background: rgba(255, 255, 255, 0.12);
-      border-radius: 999px;
-      overflow: hidden;
-      margin-bottom: 0.9rem;
-    }
-    .ad-progress-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #f59e0b, #10b981);
-      transition: width 0.25s linear;
-    }
+    .ad-badge-overlay { position: absolute; top: 10px; left: 10px; background: rgba(0, 0, 0, 0.72); color: #fcd34d; font-size: 0.75rem; font-weight: 700; padding: 0.25rem 0.55rem; border-radius: 6px; }
+    .ad-timer-overlay { position: absolute; bottom: 10px; right: 10px; background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 0.82rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; }
+    .ad-progress-bar { width: 100%; height: 6px; background: rgba(255, 255, 255, 0.12); border-radius: 999px; overflow: hidden; margin-bottom: 0.9rem; }
+    .ad-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #10b981); transition: width 0.25s linear; }
     .modal-note { font-size: 0.86rem; color: var(--muted); margin-bottom: 1rem; line-height: 1.45; }
     .modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }
   </style>
@@ -477,9 +164,7 @@
     <!-- ===================================================================== -->
     <!-- STEP B (OPTIONAL): PASTE HILLTOPADS 300x250 / 300x100 BANNER CODE     -->
     <!-- ===================================================================== -->
-    <div id="adBannerTop" class="ad-banner-slot">
-      <!-- Paste Banner Ad Script Here -->
-    </div>
+    <div id="adBannerTop" class="ad-banner-slot"></div>
 
     <div id="previewCard" class="card preview">
       <div class="preview-header">
@@ -491,14 +176,12 @@
         </div>
       </div>
 
-      <!-- Hosted YouTube Download Button Area (p.savenow.to iframe loads here) -->
       <div id="ytButtonPanel" class="yt-button-panel">
         <p id="ytButtonLabel">Tap the button below to process and download your YouTube file:</p>
         <div id="ytIframeWrap" class="yt-iframe-wrap"></div>
         <small>If the button stays stuck or shows an error, try a different quality (such as 720p or MP3).</small>
       </div>
 
-      <!-- Ready Download Box (guarantees non-YouTube downloads work on mobile browsers) -->
       <div id="readyBox" class="ready-box">
         <p id="readyLabel">Your file is ready!</p>
         <a id="readySaveLink" class="ready-save-link" href="#">⬇ Save File</a>
@@ -516,11 +199,8 @@
     <!-- ===================================================================== -->
     <!-- STEP C (OPTIONAL): SECOND BANNER AD SLOT BELOW DOWNLOAD LIST          -->
     <!-- ===================================================================== -->
-    <div id="adBannerBottom" class="ad-banner-slot">
-      <!-- Paste Second Banner Ad Script Here -->
-    </div>
+    <div id="adBannerBottom" class="ad-banner-slot"></div>
 
-    <!-- Local Recent History -->
     <div id="historyCard" class="card history-card">
       <div class="section-head">
         <h3>Recent Downloads</h3>
@@ -529,7 +209,6 @@
       <div id="historyList" class="history-list"></div>
     </div>
 
-    <!-- SEO & FAQ Section -->
     <div class="card seo-card">
       <h3>How to Download Videos on YT4All.online</h3>
       <div class="faq-item">
@@ -551,7 +230,6 @@
     </footer>
   </div>
 
-  <!-- Rewarded Video Ad Modal -->
   <div id="adModal" class="modal-overlay">
     <div class="modal">
       <div class="modal-top">
@@ -584,20 +262,10 @@
     // STEP D: AD MONETIZATION SETTINGS (EDIT ONLY THESE LINES TO EARN)
     // =========================================================================
     const AD_CONFIG = {
-      // 1. How many seconds user watches before 4K/8K unlocks
       durationSeconds: 15,
-
-      // 2. EASIEST: Paste your DirectLink URL here (opens in a new tab on 4K/8K click)
-      //    Check your ad network's policy on incentivized clicks before enabling.
       directAdUrl: "",
-
-      // 3. OPTIONAL: Paste your Video VAST URL here to play real video ads inside modal
       vastTagUrl: "",
-
-      // 4. Fallback MP4 video shown in the modal if VAST is empty or blocked
       fallbackVideoUrl: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
-
-      // 5. Hosted YouTube Button endpoint & color (uses 0 MB of Render bandwidth)
       ytButtonEndpoint: "https://p.savenow.to/api/button/",
       ytButtonColor: "#7c3aed"
     };
@@ -618,18 +286,15 @@
     const clearHistoryBtn = document.getElementById("clearHistoryBtn");
     const installBtn = document.getElementById("installBtn");
 
-    // YouTube hosted button panel elements
     const ytButtonPanel = document.getElementById("ytButtonPanel");
     const ytButtonLabel = document.getElementById("ytButtonLabel");
     const ytIframeWrap = document.getElementById("ytIframeWrap");
 
-    // Ready download box elements (for non-YouTube downloads)
     const readyBox = document.getElementById("readyBox");
     const readyLabel = document.getElementById("readyLabel");
     const readySaveLink = document.getElementById("readySaveLink");
     const readyHint = document.getElementById("readyHint");
 
-    // Modal elements
     const adModal = document.getElementById("adModal");
     const adModalTitle = document.getElementById("adModalTitle");
     const adVideo = document.getElementById("adVideo");
@@ -646,7 +311,6 @@
     let pendingAction = null;
     let deferredPrompt = null;
 
-    // PWA Registration
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
@@ -663,20 +327,12 @@
       installBtn.style.display = "none";
     });
 
-    // Safe error handler if fallback modal video cannot load
-    adVideo.addEventListener("error", () => {
-      adVideo.style.visibility = "hidden";
-    });
+    adVideo.addEventListener("error", () => { adVideo.style.visibility = "hidden"; });
 
-    // Allow pressing Enter inside URL input to trigger Fetch Video
     urlInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        fetchBtn.click();
-      }
+      if (e.key === "Enter") { e.preventDefault(); fetchBtn.click(); }
     });
 
-    // Safe thumbnail downloader (shows red error text instead of saving download.json)
     thumbDlBtn.addEventListener("click", async (e) => {
       e.preventDefault();
       if (!currentThumbApiUrl) return;
@@ -706,50 +362,32 @@
       }
     });
 
-    // YouTube URL parser (handles watch, shorts, youtu.be, embed, live, m.youtube.com, music.youtube.com)
     function extractYouTubeId(rawUrl) {
       try {
         const u = new URL(rawUrl.trim());
         let host = u.hostname.toLowerCase();
         if (host.startsWith("www.")) host = host.slice(4);
         if (host.startsWith("m.")) host = host.slice(2);
-
         let vid = null;
         if (host === "youtu.be") {
           vid = u.pathname.replace(/^\/+/, "").split("/")[0];
-        } else if (
-          host === "youtube.com" ||
-          host === "youtube-nocookie.com" ||
-          host === "music.youtube.com"
-        ) {
+        } else if (host === "youtube.com" || host === "youtube-nocookie.com" || host === "music.youtube.com") {
           if (u.pathname === "/watch") {
             vid = u.searchParams.get("v");
           } else {
             const parts = u.pathname.split("/").filter(Boolean);
-            if (parts.length >= 2 && ["shorts", "embed", "live", "v"].includes(parts[0])) {
-              vid = parts[1];
-            }
+            if (parts.length >= 2 && ["shorts", "embed", "live", "v"].includes(parts[0])) vid = parts[1];
           }
         }
         return vid && /^[A-Za-z0-9_-]{11}$/.test(vid) ? vid : null;
-      } catch {
-        return null;
-      }
+      } catch { return null; }
     }
 
     function isYouTubeUrl(rawUrl) {
       try {
         const host = new URL(rawUrl.trim()).hostname.toLowerCase();
-        return (
-          host === "youtu.be" ||
-          host === "youtube.com" ||
-          host === "youtube-nocookie.com" ||
-          host.endsWith(".youtube.com") ||
-          host.endsWith(".youtube-nocookie.com")
-        );
-      } catch {
-        return false;
-      }
+        return host === "youtu.be" || host === "youtube.com" || host === "youtube-nocookie.com" || host.endsWith(".youtube.com") || host.endsWith(".youtube-nocookie.com");
+      } catch { return false; }
     }
 
     function resetPanels() {
@@ -764,20 +402,17 @@
 
     function showYouTubeButton(videoUrl, fmtCode, label) {
       readyBox.classList.remove("open");
-      const params = new URLSearchParams({
-        url: videoUrl,
-        f: fmtCode,
-        color: AD_CONFIG.ytButtonColor
-      });
-      if (AD_CONFIG.directAdUrl) {
-        params.set("linkUrl", AD_CONFIG.directAdUrl);
-      }
+      const params = new URLSearchParams({ url: videoUrl, f: fmtCode, color: AD_CONFIG.ytButtonColor });
+      if (AD_CONFIG.directAdUrl) params.set("linkUrl", AD_CONFIG.directAdUrl);
 
       const iframe = document.createElement("iframe");
       iframe.src = `${AD_CONFIG.ytButtonEndpoint}?${params.toString()}`;
       iframe.style.cssText = "width:100%;max-width:260px;height:66px;border:0;overflow:hidden;border-radius:10px;";
       iframe.setAttribute("scrolling", "no");
       iframe.setAttribute("allowtransparency", "true");
+      iframe.setAttribute("referrerpolicy", "no-referrer");
+      iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads");
+      fetch("/api/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: "youtube", action: "button", detail: fmtCode }) }).catch(() => {});
       iframe.title = `Download ${label}`;
 
       ytButtonLabel.textContent = `Tap the button below to process & download (${label}):`;
@@ -792,96 +427,19 @@
 
     function buildYouTubeFormats() {
       return [
-        {
-          format_id: "8k",
-          label: "8K Ultra HD",
-          ext: "MP4",
-          kind: "video+audio",
-          size: "Hosted Button • Best Available",
-          requires_ad: true,
-          badge: "Watch Ad to Unlock",
-          is_yt_embed: true
-        },
-        {
-          format_id: "4k",
-          label: "4K Ultra HD",
-          ext: "MP4",
-          kind: "video+audio",
-          size: "Hosted Button • Best Available",
-          requires_ad: true,
-          badge: "Watch Ad to Unlock",
-          is_yt_embed: true
-        },
-        {
-          format_id: "1080",
-          label: "1080p Full HD",
-          ext: "MP4",
-          kind: "video+audio",
-          size: "Hosted Button • No Server Limit",
-          requires_ad: false,
-          badge: "Recommended",
-          is_yt_embed: true
-        },
-        {
-          format_id: "720",
-          label: "720p HD",
-          ext: "MP4",
-          kind: "video+audio",
-          size: "Hosted Button • Fast",
-          requires_ad: false,
-          badge: "Fast",
-          is_yt_embed: true
-        },
-        {
-          format_id: "480",
-          label: "480p",
-          ext: "MP4",
-          kind: "video+audio",
-          size: "Hosted Button • Compact",
-          requires_ad: false,
-          badge: "",
-          is_yt_embed: true
-        },
-        {
-          format_id: "360",
-          label: "360p",
-          ext: "MP4",
-          kind: "video+audio",
-          size: "Hosted Button • Small Size",
-          requires_ad: false,
-          badge: "",
-          is_yt_embed: true
-        },
-        {
-          format_id: "mp3",
-          label: "Audio Only (MP3)",
-          ext: "MP3",
-          kind: "audio",
-          size: "Hosted Button • Audio",
-          requires_ad: false,
-          badge: "Audio",
-          is_yt_embed: true
-        },
-        {
-          format_id: "m4a",
-          label: "Audio Only (M4A)",
-          ext: "M4A",
-          kind: "audio",
-          size: "Hosted Button • Light Audio",
-          requires_ad: false,
-          badge: "Saver",
-          is_yt_embed: true
-        }
+        { format_id: "8k", label: "8K Ultra HD", ext: "MP4", kind: "video+audio", size: "Hosted Button • Best Available", requires_ad: true, badge: "Watch Ad to Unlock", is_yt_embed: true },
+        { format_id: "4k", label: "4K Ultra HD", ext: "MP4", kind: "video+audio", size: "Hosted Button • Best Available", requires_ad: true, badge: "Watch Ad to Unlock", is_yt_embed: true },
+        { format_id: "1080", label: "1080p Full HD", ext: "MP4", kind: "video+audio", size: "Hosted Button • No Server Limit", requires_ad: false, badge: "Recommended", is_yt_embed: true },
+        { format_id: "720", label: "720p HD", ext: "MP4", kind: "video+audio", size: "Hosted Button • Fast", requires_ad: false, badge: "Fast", is_yt_embed: true },
+        { format_id: "480", label: "480p", ext: "MP4", kind: "video+audio", size: "Hosted Button • Compact", requires_ad: false, badge: "", is_yt_embed: true },
+        { format_id: "360", label: "360p", ext: "MP4", kind: "video+audio", size: "Hosted Button • Small Size", requires_ad: false, badge: "", is_yt_embed: true },
+        { format_id: "mp3", label: "Audio Only (MP3)", ext: "MP3", kind: "audio", size: "Hosted Button • Audio", requires_ad: false, badge: "Audio", is_yt_embed: true },
+        { format_id: "m4a", label: "Audio Only (M4A)", ext: "M4A", kind: "audio", size: "Hosted Button • Light Audio", requires_ad: false, badge: "Saver", is_yt_embed: true }
       ];
     }
 
-    // Local History Helpers
     function loadHistory() {
-      try {
-        return JSON.parse(localStorage.getItem("yt4all_history") || "[]");
-      } catch {
-        return [];
-      }
+      try { return JSON.parse(localStorage.getItem("yt4all_history") || "[]"); } catch { return []; }
     }
     function saveHistory(entry) {
       const list = loadHistory().filter((item) => item.url !== entry.url);
@@ -891,10 +449,7 @@
     }
     function renderHistory() {
       const list = loadHistory();
-      if (!list.length) {
-        historyCard.style.display = "none";
-        return;
-      }
+      if (!list.length) { historyCard.style.display = "none"; return; }
       historyCard.style.display = "block";
       historyList.innerHTML = "";
       list.forEach((item) => {
@@ -919,10 +474,8 @@
     renderHistory();
 
     pasteBtn.addEventListener("click", async () => {
-      try {
-        const text = await navigator.clipboard.readText();
-        urlInput.value = text;
-      } catch {
+      try { urlInput.value = await navigator.clipboard.readText(); }
+      catch {
         statusEl.textContent = "Clipboard permission denied. Long-press the box and tap Paste.";
         statusEl.className = "status error";
       }
@@ -948,7 +501,6 @@
       resetPanels();
       previewCard.style.display = "none";
 
-      // Route YouTube & Shorts directly to the hosted Button widget (bypasses blocked Render IP)
       if (isYouTubeUrl(url)) {
         const vid = extractYouTubeId(url);
         const canonicalUrl = vid ? `https://www.youtube.com/watch?v=${vid}` : url;
@@ -972,6 +524,7 @@
         metaEl.textContent = "YouTube • Select a quality below to load the download button";
 
         saveHistory({ url: canonicalUrl, title: titleEl.textContent });
+        fetch("/api/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ platform: "youtube", action: "fetch", detail: vid || "" }) }).catch(() => {});
         renderFormats();
         previewCard.style.display = "block";
         statusEl.textContent = "YouTube link ready! Pick a quality below to load the download button.";
@@ -979,7 +532,6 @@
         return;
       }
 
-      // Non-YouTube links (Instagram, Vimeo, TikTok, direct MP4) use your Render backend
       fetchBtn.disabled = true;
       statusEl.textContent = "Fetching video info & available qualities...";
       statusEl.className = "status";
@@ -992,9 +544,7 @@
         });
 
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.detail || `Server error (HTTP ${res.status}). Wait a moment and retry.`);
-        }
+        if (!res.ok) throw new Error(data.detail || `Server error (HTTP ${res.status}). Wait a moment and retry.`);
 
         currentUrl = url;
         currentFormats = data.formats || [];
@@ -1028,26 +578,14 @@
 
     function renderFormats() {
       formatsEl.innerHTML = "";
-      const filtered = currentFormats.filter((f) =>
-        currentTab === "audio" ? f.kind === "audio" : f.kind !== "audio"
-      );
-
-      if (!filtered.length) {
-        formatsEl.innerHTML = `<div class="status">No formats available in this tab.</div>`;
-        return;
-      }
+      const filtered = currentFormats.filter((f) => currentTab === "audio" ? f.kind === "audio" : f.kind !== "audio");
+      if (!filtered.length) { formatsEl.innerHTML = `<div class="status">No formats available in this tab.</div>`; return; }
 
       filtered.forEach((f) => {
         const item = document.createElement("div");
         item.className = `format-item ${f.requires_ad ? "locked" : ""}`;
-
-        const badgeHtml = f.badge
-          ? `<span class="badge ${f.requires_ad ? "ad-badge" : ""}">${escapeHtml(f.badge)}</span>`
-          : "";
-
-        const btnText = f.requires_ad
-          ? "▶ Watch Ad & Unlock"
-          : (f.is_yt_embed ? "Get Button" : "⬇ Download");
+        const badgeHtml = f.badge ? `<span class="badge ${f.requires_ad ? "ad-badge" : ""}">${escapeHtml(f.badge)}</span>` : "";
+        const btnText = f.requires_ad ? "▶ Watch Ad & Unlock" : (f.is_yt_embed ? "Get Button" : "⬇ Download");
 
         item.innerHTML = `
           <div class="format-left">
@@ -1057,9 +595,7 @@
               <small>${escapeHtml(f.size)}</small>
             </div>
           </div>
-          <button class="dl-btn ${f.requires_ad ? "ad-unlock" : ""}" type="button">
-            ${btnText}
-          </button>
+          <button class="dl-btn ${f.requires_ad ? "ad-unlock" : ""}" type="button">${btnText}</button>
         `;
 
         const actionBtn = item.querySelector(".dl-btn");
@@ -1072,27 +608,19 @@
               triggerDownload(dlUrl, actionBtn, btnText);
             }
           };
-
-          if (f.requires_ad) {
-            openRewardedAdModal(f.label, runAction);
-          } else {
-            runAction();
-          }
+          if (f.requires_ad) openRewardedAdModal(f.label, runAction);
+          else runAction();
         });
 
         formatsEl.appendChild(item);
       });
     }
 
-    // Prevents download.json errors and handles mobile Chrome popup blockers cleanly
     async function triggerDownload(dlUrl, btnEl, originalLabel) {
       ytButtonPanel.classList.remove("open");
       readyBox.classList.remove("open");
 
-      if (btnEl) {
-        btnEl.disabled = true;
-        btnEl.textContent = "Preparing...";
-      }
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Preparing..."; }
       statusEl.textContent = "Preparing your download... please wait.";
       statusEl.className = "status";
 
@@ -1100,9 +628,7 @@
         const sep = dlUrl.includes("?") ? "&" : "?";
         const res = await fetch(`${dlUrl}${sep}mode=json`);
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.url) {
-          throw new Error(data.detail || `Download failed (HTTP ${res.status}).`);
-        }
+        if (!res.ok || !data.url) throw new Error(data.detail || `Download failed (HTTP ${res.status}).`);
 
         const safeFileName = data.filename || "video.mp4";
         readySaveLink.href = data.url;
@@ -1124,11 +650,9 @@
 
         readyBox.classList.add("open");
         readyBox.scrollIntoView({ behavior: "smooth", block: "center" });
-
         statusEl.textContent = "Download ready! Starting now (or tap the green button above).";
         statusEl.className = "status success";
 
-        // Attempt automatic same-origin download immediately (safe from popup blockers)
         if (!data.direct) {
           const a = document.createElement("a");
           a.href = data.url;
@@ -1141,14 +665,10 @@
         statusEl.textContent = err.message || "Download failed. Please try again.";
         statusEl.className = "status error";
       } finally {
-        if (btnEl) {
-          btnEl.disabled = false;
-          btnEl.textContent = originalLabel;
-        }
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = originalLabel; }
       }
     }
 
-    // Lightweight VAST XML media resolver (supports Video VAST)
     async function resolveAdVideoUrl() {
       if (!AD_CONFIG.vastTagUrl) return AD_CONFIG.fallbackVideoUrl;
       try {
@@ -1164,17 +684,12 @@
           });
           return mp4.textContent.trim();
         }
-      } catch {
-        // Fallback to default video if CORS or VAST fill fails
-      }
+      } catch {}
       return AD_CONFIG.fallbackVideoUrl;
     }
 
     async function openRewardedAdModal(qualityLabel, onComplete) {
-      if (AD_CONFIG.directAdUrl) {
-        window.open(AD_CONFIG.directAdUrl, "_blank", "noopener");
-      }
-
+      if (AD_CONFIG.directAdUrl) window.open(AD_CONFIG.directAdUrl, "_blank", "noopener");
       pendingAction = onComplete;
       adModalTitle.textContent = `Unlock ${qualityLabel}`;
       adVideo.style.visibility = "visible";
@@ -1182,23 +697,19 @@
 
       const total = AD_CONFIG.durationSeconds;
       let remaining = total;
-
       adProgressFill.style.width = "0%";
       adTimerText.textContent = `Reward in ${remaining}s`;
       adActionBtn.disabled = true;
       adActionBtn.textContent = `Watching video (${remaining}s)...`;
 
-      const videoSrc = await resolveAdVideoUrl();
-      adVideo.src = videoSrc;
+      adVideo.src = await resolveAdVideoUrl();
       adVideo.currentTime = 0;
       adVideo.play().catch(() => {});
 
       clearInterval(adInterval);
       adInterval = setInterval(() => {
         remaining -= 1;
-        const pct = Math.min(100, ((total - remaining) / total) * 100);
-        adProgressFill.style.width = `${pct}%`;
-
+        adProgressFill.style.width = `${Math.min(100, ((total - remaining) / total) * 100)}%`;
         if (remaining > 0) {
           adTimerText.textContent = `Reward in ${remaining}s`;
           adActionBtn.textContent = `Watching video (${remaining}s)...`;
@@ -1207,12 +718,8 @@
           adTimerText.textContent = "Unlocked!";
           adActionBtn.disabled = false;
           adActionBtn.textContent = "Unlocking Download...";
-
           const action = pendingAction;
-          setTimeout(() => {
-            closeAdModal();
-            if (typeof action === "function") action();
-          }, 700);
+          setTimeout(() => { closeAdModal(); if (typeof action === "function") action(); }, 700);
         }
       }, 1000);
     }
