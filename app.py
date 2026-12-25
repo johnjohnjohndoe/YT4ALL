@@ -1,4 +1,4 @@
-import os, re, time, json, hmac, html, base64, socket, shutil, asyncio, hashlib, secrets, tempfile, ipaddress
+import os, re, time, json, hmac, html, base64, socket, shutil, asyncio, hashlib, secrets, tempfile, ipaddress, subprocess
 import urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict, deque
@@ -23,7 +23,7 @@ MAX_BYTES = int(os.getenv("MAX_FILESIZE_MB", "250")) * 1024 * 1024
 MAX_READY, MAX_READY_BYTES = int(os.getenv("MAX_READY_FILES", "15")), int(os.getenv("MAX_READY_TOTAL_MB", "300")) * 1024 * 1024
 BW_LIMIT_BYTES = int(os.getenv("MONTHLY_BANDWIDTH_MB", "5000")) * 1024 * 1024
 CACHE_TTL, READY_TTL, CACHE_MAX, MAX_ATTEMPTS = 1200, 300, 500, 3
-INFO_RL, DL_RL, LOGIN_MAX_FAILS, LOGIN_WIN, SESS_TTL = 15, 5, 5, 900, 8 * 3600
+INFO_RL, DL_RL, LOGIN_MAX_FAILS, LOGIN_WIN, SESS_TTL = 15, 8, 5, 900, 8 * 3600
 
 YTDLP_VERBOSE = os.getenv("YTDLP_VERBOSE", "false").lower() in ("1", "true", "yes")
 YT_CLIENTS = [c.strip() for c in os.getenv("YT_PLAYER_CLIENTS", "").split(",") if c.strip()]
@@ -281,6 +281,41 @@ def _http_get_noredir(url: str, headers: Dict[str, str], use_imp: bool = False, 
             except Exception: pass
         return int(e.code), lh, body
 
+def _download_media_url(url: str, dest_path: str, referer: str = "", max_bytes: int = 0) -> int:
+    """Download a direct media URL safely (validates every redirect hop, blocks HTML error pages)."""
+    cap = max_bytes or MAX_BYTES
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    if referer: hdrs["Referer"] = referer
+    cur = validate_url(url)
+    opener = _build_opener()
+    for _ in range(5):
+        req = urllib.request.Request(cur, headers=hdrs)
+        try:
+            with opener.open(req, timeout=30) as r:
+                ct = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if ct.startswith(("text/html", "application/json")):
+                    raise RuntimeError(f"CDN returned {ct} instead of video")
+                total = 0
+                with open(dest_path, "wb") as out_f:
+                    while chunk := r.read(65536):
+                        total += len(chunk)
+                        if total > cap:
+                            raise HTTPException(status_code=400, detail="File exceeds server limit.")
+                        out_f.write(chunk)
+                if total < 1024:
+                    raise RuntimeError(f"Downloaded media too small ({total} bytes)")
+                return total
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308) and e.headers and e.headers.get("Location"):
+                cur = validate_url(urllib.parse.urljoin(cur, e.headers["Location"]))
+                continue
+            raise RuntimeError(f"CDN HTTP {e.code}")
+    raise RuntimeError("Too many CDN redirects")
+
 def _resolve_hop(url: str, hops: int = 4, mobile: bool = True) -> str:
     ua = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36" if mobile else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
     cur = url.strip()
@@ -316,7 +351,6 @@ def _ig_canonical_from_url(u: str) -> Optional[str]:
     if m:
         seg = "reel" if m.group(1) == "reels" else m.group(1)
         return f"https://www.instagram.com/{seg}/{m.group(2)}/"
-    # Recover target from /accounts/login/?next=/reel/CODE/ redirects
     if "/accounts/login" in p.path:
         nxt = urllib.parse.parse_qs(p.query).get("next", [""])[0]
         if nxt: return _ig_canonical_from_url(urllib.parse.unquote(nxt))
@@ -325,7 +359,7 @@ def _ig_canonical_from_url(u: str) -> Optional[str]:
 def _norm_ig_text(body: str) -> str:
     s = re.sub(r'\\+"', '"', body)
     s = re.sub(r'\\+/', '/', s)
-    for hx, ch in (('u0026', '&'), ('u0025', '%'), ('u003d', '='), ('u003f', '?'), ('u002f', '/')):
+    for hx, ch in (('u0026', '&'), ('u0025', '%'), ('u003d', '='), ('u003f', '?'), ('u002f', '/'), ('x26', '&'), ('x3d', '='), ('x2f', '/')):
         s = re.sub(rf'\\+{hx}', ch, s, flags=re.I)
     return s
 
@@ -352,7 +386,6 @@ def _ig_canonical_from_html(body: str) -> Optional[str]:
     return None
 
 def _resolve_ig_share(raw_url: str) -> Tuple[Optional[str], str]:
-    """Resolve instagram.com/share/... links using multiple link-preview & browser profiles."""
     clean = _clean_qs(raw_url)
     profiles = [
         ({"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", "Accept": "text/html,*/*"}, True),
@@ -399,7 +432,6 @@ def _unescape_media_url(raw: str) -> Optional[str]:
     except HTTPException: return None
 
 def _extract_ig_embed_info(canon_url: str) -> Optional[Dict[str, Any]]:
-    """Fallback: fetch Instagram's public /embed/captioned/ page directly and extract MP4 video_url."""
     m = re.match(r"^/(reel|p|tv)/([A-Za-z0-9_-]{5,24})/?", urllib.parse.urlparse(canon_url).path)
     if not m: return None
     seg, code = m.group(1), m.group(2)
@@ -444,7 +476,7 @@ def _extract_ig_embed_info(canon_url: str) -> Optional[Dict[str, Any]]:
             return {
                 "title": title, "thumbnail": thumb_url, "duration": "", "extractor": "Instagram (Embed)", "max_real_height": 1080,
                 "formats": [
-                    {"format_id": "ig_direct", "height": 1080, "label": "Best Available MP4", "ext": "MP4", "kind": "video+audio", "size": "Direct CDN • 0 MB Server", "requires_ad": False, "badge": "Fast", "direct_url": video_url},
+                    {"format_id": "ig_direct", "height": 1080, "label": "Best Available MP4", "ext": "MP4", "kind": "video+audio", "size": "1-Tap MP4 Save", "requires_ad": False, "badge": "Recommended", "direct_url": video_url, "server_only": True},
                     {"format_id": "bestaudio", "height": 0, "label": "Audio Only (MP3)" if HAS_FFMPEG else "Audio Only (Best Available)", "ext": "MP3" if HAS_FFMPEG else "M4A", "kind": "audio", "size": "High Bitrate", "requires_ad": False, "badge": "Audio", "direct_url": None},
                 ],
                 "_winner": {"url": canon_url, "label": "ig-embed-direct", "imp": False, "pc": None, "direct_video_url": video_url},
@@ -536,6 +568,7 @@ def _friendly_err(url: str, err: str) -> str:
     if "private" in low: return "This video is private and cannot be downloaded."
     if "unavailable" in low or "removed" in low or "http error 404" in low: return "This video is unavailable or has been removed."
     if "429" in low: return "The platform temporarily rate-limited this server IP. Please wait a minute and retry."
+    if "cdn http 403" in low or "cdn returned text/html" in low: return "The platform blocked direct download of this video link. Please tap Fetch Video again and retry."
     return "Could not fetch this video right now. Make sure the link is public and try again."
 
 # Disk, cleanup & optional Render Metrics API
@@ -656,7 +689,6 @@ def _parse_info(info: Dict[str, Any]) -> Dict[str, Any]:
 
 def _extract_info_smart(raw: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     cands, last = build_candidates(raw), "Unknown error"
-    # If Instagram /share/ could not be resolved to /reel/ or /p/, avoid spamming generic 429
     if is_ig(raw) and cands and cands[0].get("label") == "ig-share-raw":
         raise RuntimeError("ig-share-unresolved 429")
     for i, c in enumerate(cands, 1):
@@ -668,7 +700,6 @@ def _extract_info_smart(raw: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         except Exception as e:
             last = str(e); print(f"[YT4All info {i}/{len(cands)}] {c['label']} err={last}", flush=True)
             if any(m in last.lower() for m in PERMANENT_ERRS): break
-    # Extra zero-bandwidth fallback for Instagram: scrape /embed/captioned/ directly
     if is_ig(raw):
         canon = next((_ig_canonical_from_url(c["url"]) for c in cands if _ig_canonical_from_url(c["url"])), None)
         if canon and (emb := _extract_ig_embed_info(canon)):
@@ -695,8 +726,28 @@ async def get_info(payload: FetchReq, request: Request):
     record_event(plat, "fetch", "Fetch", win.get("label", ""), 0, True)
     return JSONResponse(data)
 
-def _dl_smart(raw: str, fid: str, kind: str, tmp: str, pref: Optional[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
+def _save_direct_with_fallback(vurl: str, title: str, tmp: str, is_audio: bool, referer: str) -> str:
+    safe_base = _safe_name(f"{title}.mp4", "yt4all-video.mp4")
+    mp4_tmp = os.path.join(tmp, safe_base)
+    _download_media_url(vurl, mp4_tmp, referer=referer)
+    if is_audio and HAS_FFMPEG:
+        mp3_tmp = os.path.join(tmp, os.path.splitext(safe_base)[0] + ".mp3")
+        subprocess.run(["ffmpeg", "-y", "-i", mp4_tmp, "-vn", "-ab", "192k", mp3_tmp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45)
+        if os.path.exists(mp3_tmp) and os.path.getsize(mp3_tmp) > 1024:
+            return mp3_tmp
+    return mp4_tmp
+
+def _dl_smart(raw: str, fid: str, kind: str, tmp: str, pref: Optional[Dict[str, Any]], cached_direct: Optional[str] = None, cached_title: str = "yt4all-video") -> Tuple[str, Dict[str, Any]]:
     is_audio = (kind == "audio" or fid == "bestaudio")
+    ref = "https://www.instagram.com/" if is_ig(raw) else ("https://www.facebook.com/" if is_fb(raw) else ("https://vimeo.com/" if is_vimeo(raw) else ""))
+    # Fast path: download cached direct CDN URL straight onto the server with safe redirects & matching headers
+    if cached_direct:
+        try:
+            fn = _save_direct_with_fallback(cached_direct, cached_title, tmp, is_audio, ref)
+            return fn, (pref or {"url": raw, "label": "direct-server-proxy", "imp": False, "pc": None})
+        except HTTPException: raise
+        except Exception as ex:
+            print(f"[YT4All direct-proxy FAIL] url={raw} err={ex}", flush=True)
     if is_audio: sel = "bestaudio/best"
     elif is_tt(raw): sel = f"{fid}/best[ext=mp4][acodec!=none][vcodec!=none]/b" if fid and fid != "best" else "best[ext=mp4][acodec!=none][vcodec!=none]/b"
     elif HAS_FFMPEG: sel = (f"{fid}[acodec!=none][vcodec!=none]/{fid}+bestaudio/best[ext=mp4][acodec!=none][vcodec!=none]/bestvideo+bestaudio/best" if fid and fid != "best" else "best[ext=mp4][acodec!=none][vcodec!=none]/bestvideo+bestaudio/best")
@@ -704,53 +755,41 @@ def _dl_smart(raw: str, fid: str, kind: str, tmp: str, pref: Optional[Dict[str, 
     cands, last = build_candidates(raw, pref), "Unknown error"
     if is_ig(raw) and cands and cands[0].get("label") == "ig-share-raw":
         raise RuntimeError("ig-share-unresolved 429")
-    for i, c in enumerate(cands, 1):
-        for oldf in os.listdir(tmp):
-            try: os.remove(os.path.join(tmp, oldf))
-            except Exception: pass
-        cu, opts = validate_url(c["url"]), _ydl_opts(c["imp"], c["pc"])
-        opts.update({"outtmpl": os.path.join(tmp, "%(title).80s.%(ext)s"), "max_filesize": MAX_BYTES, "format": sel})
-        if is_audio and HAS_FFMPEG: opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
-        elif HAS_FFMPEG: opts["merge_output_format"] = "mp4"
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = _unwrap(ydl.extract_info(cu, download=True))
-                rd = info.get("requested_downloads") or []
-                if rd and rd[0].get("filepath") and os.path.exists(rd[0]["filepath"]): return rd[0]["filepath"], c
-                fn = ydl.prepare_filename(info)
-                for p in (os.path.splitext(fn)[0] + ".mp3" if is_audio else None, fn, os.path.splitext(fn)[0] + ".mp4"):
-                    if p and os.path.exists(p): return p, c
-                left = [os.path.join(tmp, f) for f in os.listdir(tmp) if os.path.isfile(os.path.join(tmp, f)) and not f.endswith((".part", ".ytdl"))]
-                return (max(left, key=os.path.getsize) if left else fn), c
-        except HTTPException: raise
-        except Exception as e:
-            last = str(e); print(f"[YT4All dl {i}/{len(cands)}] {c['label']} err={last}", flush=True)
-            if any(m in last.lower() for m in PERMANENT_ERRS): break
-    # Fallback download from Instagram embed direct MP4 URL when yt-dlp fails (e.g., audio extraction)
+    # Skip yt-dlp 429 delay when downloading ig_direct — go straight to fresh embed URL first
+    if not (is_ig(raw) and fid == "ig_direct"):
+        for i, c in enumerate(cands, 1):
+            for oldf in os.listdir(tmp):
+                try: os.remove(os.path.join(tmp, oldf))
+                except Exception: pass
+            cu, opts = validate_url(c["url"]), _ydl_opts(c["imp"], c["pc"])
+            opts.update({"outtmpl": os.path.join(tmp, "%(title).80s.%(ext)s"), "max_filesize": MAX_BYTES, "format": sel})
+            if is_audio and HAS_FFMPEG: opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
+            elif HAS_FFMPEG: opts["merge_output_format"] = "mp4"
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = _unwrap(ydl.extract_info(cu, download=True))
+                    rd = info.get("requested_downloads") or []
+                    if rd and rd[0].get("filepath") and os.path.exists(rd[0]["filepath"]): return rd[0]["filepath"], c
+                    fn = ydl.prepare_filename(info)
+                    for p in (os.path.splitext(fn)[0] + ".mp3" if is_audio else None, fn, os.path.splitext(fn)[0] + ".mp4"):
+                        if p and os.path.exists(p): return p, c
+                    left = [os.path.join(tmp, f) for f in os.listdir(tmp) if os.path.isfile(os.path.join(tmp, f)) and not f.endswith((".part", ".ytdl"))]
+                    return (max(left, key=os.path.getsize) if left else fn), c
+            except HTTPException: raise
+            except Exception as e:
+                last = str(e); print(f"[YT4All dl {i}/{len(cands)}] {c['label']} err={last}", flush=True)
+                if any(m in last.lower() for m in PERMANENT_ERRS): break
     if is_ig(raw):
         canon = next((_ig_canonical_from_url(c["url"]) for c in cands if _ig_canonical_from_url(c["url"])), None)
         if canon and (emb := _extract_ig_embed_info(canon)):
             vurl = emb["formats"][0]["direct_url"]
-            mp4_tmp = os.path.join(tmp, "ig_video.mp4")
             try:
-                validate_url(vurl)
-                opener = _build_opener()
-                with opener.open(urllib.request.Request(vurl, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r, open(mp4_tmp, "wb") as out_f:
-                    total = 0
-                    while chunk := r.read(65536):
-                        total += len(chunk)
-                        if total > MAX_BYTES: raise HTTPException(status_code=400, detail="File exceeds server limit.")
-                        out_f.write(chunk)
-                if os.path.exists(mp4_tmp) and os.path.getsize(mp4_tmp) > 1024:
-                    if is_audio and HAS_FFMPEG:
-                        import subprocess
-                        mp3_tmp = os.path.join(tmp, "ig_audio.mp3")
-                        subprocess.run(["ffmpeg", "-y", "-i", mp4_tmp, "-vn", "-ab", "192k", mp3_tmp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45)
-                        if os.path.exists(mp3_tmp): return mp3_tmp, emb["_winner"]
-                    return mp4_tmp, emb["_winner"]
+                fn = _save_direct_with_fallback(vurl, emb.get("title") or cached_title, tmp, is_audio, "https://www.instagram.com/")
+                return fn, emb["_winner"]
             except HTTPException: raise
             except Exception as ex:
                 last = f"{last} | embed_dl={ex}"
+                print(f"[YT4All ig-embed-dl FAIL] url={canon} err={ex}", flush=True)
     raise RuntimeError(last)
 
 @app.get("/api/file/{token}")
@@ -763,22 +802,28 @@ async def serve_file(token: str):
     return FileResponse(path=e["path"], filename=e["filename"], media_type=_mime(e["path"]))
 
 @app.get("/api/download")
-async def download_video(request: Request, bg: BackgroundTasks, url: str = Query(...), format_id: str = Query("best"), kind: str = Query("video+audio"), mode: str = Query("redirect")):
+async def download_video(request: Request, bg: BackgroundTasks, url: str = Query(...), format_id: str = Query("best"), kind: str = Query("video+audio"), mode: str = Query("redirect"), server: int = Query(0)):
     check_same_origin(request); enforce_rl(get_client_ip(request), "download", DL_RL)
     clean_url = await asyncio.to_thread(validate_url, url)
     plat = detect_platform(clean_url); _clean_ready()
     cached = info_cache.get(clean_url)
-    if cached and kind != "audio":
+    cached_direct, cached_title = None, "yt4all-video"
+    if cached:
+        cached_title = cached["data"].get("title") or "yt4all-video"
         for fmt in cached["data"].get("formats", []):
             if fmt.get("format_id") == format_id and fmt.get("direct_url"):
-                safe = _safe_name(f"{cached['data'].get('title') or 'yt4all-video'}.mp4")
-                record_event(plat, "redirect", "CDN Redirect (0 MB)", fmt.get("label", "MP4"), 0, True)
-                return JSONResponse({"url": fmt["direct_url"], "filename": safe, "direct": True}) if mode == "json" else RedirectResponse(url=fmt["direct_url"], status_code=302)
+                cached_direct = fmt["direct_url"]
+                # Only redirect directly for non-Instagram/non-server_only links when user didn't force server save
+                if kind != "audio" and server == 0 and not fmt.get("server_only") and format_id != "ig_direct":
+                    safe = _safe_name(f"{cached_title}.mp4")
+                    record_event(plat, "redirect", "CDN Redirect (0 MB)", fmt.get("label", "MP4"), 0, True)
+                    return JSONResponse({"url": cached_direct, "filename": safe, "direct": True}) if mode == "json" else RedirectResponse(url=cached_direct, status_code=302)
+                break
     sc = strat_cache.get(clean_url)
     pref = sc if sc and (time.time() - sc["ts"] < CACHE_TTL) else None
     tmp = tempfile.mkdtemp(prefix="yt4all_")
     try:
-        async with dl_sem: fn, win = await asyncio.to_thread(_dl_smart, clean_url, format_id, kind, tmp, pref)
+        async with dl_sem: fn, win = await asyncio.to_thread(_dl_smart, clean_url, format_id, kind, tmp, pref, cached_direct, cached_title)
     except HTTPException: shutil.rmtree(tmp, ignore_errors=True); record_event(plat, "download", "DL Error", format_id, 0, False); raise
     except Exception as e:
         shutil.rmtree(tmp, ignore_errors=True); print(f"[YT4All /api/download ERROR] {e}", flush=True)
