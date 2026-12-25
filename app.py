@@ -1,4 +1,4 @@
-import os, re, time, json, hmac, base64, socket, shutil, asyncio, hashlib, secrets, tempfile, ipaddress
+import os, re, time, json, hmac, html, base64, socket, shutil, asyncio, hashlib, secrets, tempfile, ipaddress
 import urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict, deque
@@ -38,8 +38,9 @@ ADM_COOKIE = "yt4all_adm_sess"
 RENDER_API_KEY, RENDER_SVC_ID = os.getenv("RENDER_API_KEY", "").strip(), os.getenv("RENDER_SERVICE_ID", "").strip()
 
 TRACKING_QS = {"igsh", "igshid", "jplx", "fbclid", "gclid", "si", "feature", "is_from_webapp", "sender_device", "web_id", "_r", "_t", "checksum", "tt_from", "u_code", "fl", "fe", "share_id", "share_link_id"}
-PERMANENT_ERRS = ("live streams cannot be downloaded", "videos longer than 2 hours", "video unavailable", "private video", "this video is private", "has been removed", "account has been terminated", "not found", "http error 404", "copyright")
+PERMANENT_ERRS = ("live streams cannot be downloaded", "videos longer than 2 hours", "video unavailable", "private video", "this video is private", "has been removed", "account has been terminated", "video not found", "page not found", "http error 404", "copyright")
 PLATFORMS = ("youtube", "vimeo", "instagram", "tiktok", "facebook", "other")
+IG_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 IST, START_TS = timezone(timedelta(hours=5, minutes=30)), time.time()
 STATS_FILE = os.path.join(tempfile.gettempdir(), "yt4all_stats_v1.json")
 
@@ -158,7 +159,6 @@ def _valid_ip(v: str) -> Optional[str]:
     except ValueError: return None
 
 def get_client_ip(request: Request) -> str:
-    # Render serves via Cloudflare and appends the visitor IP to the RIGHT of X-Forwarded-For
     for h in ("cf-connecting-ip", "true-client-ip"):
         ip = _valid_ip(request.headers.get(h, ""))
         if ip: return ip
@@ -249,19 +249,207 @@ def detect_platform(u: str) -> str:
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl): return None
 
+def _build_opener() -> urllib.request.OpenerDirector:
+    handlers: List[Any] = [_NoRedirect()]
+    if YT_PROXY: handlers.insert(0, urllib.request.ProxyHandler({"http": YT_PROXY, "https": YT_PROXY}))
+    return urllib.request.build_opener(*handlers)
+
+def _http_get_noredir(url: str, headers: Dict[str, str], use_imp: bool = False, timeout: int = 7, max_bytes: int = 262144) -> Tuple[int, Dict[str, str], str]:
+    validate_url(url)
+    if use_imp and CHROME_IMP is not None:
+        try:
+            import curl_cffi.requests as creq
+            proxies = {"http": YT_PROXY, "https": YT_PROXY} if YT_PROXY else None
+            r = creq.get(url, headers=headers, impersonate="chrome", allow_redirects=False, timeout=timeout, proxies=proxies)
+            lh = {k.lower(): str(v) for k, v in r.headers.items()}
+            body = (r.content[:max_bytes]).decode("utf-8", errors="ignore") if r.status_code not in (301, 302, 303, 307, 308) else ""
+            return int(r.status_code), lh, body
+        except Exception:
+            pass
+    opener = _build_opener()
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            lh = {k.lower(): str(v) for k, v in r.headers.items()}
+            body = r.read(max_bytes).decode("utf-8", errors="ignore")
+            return int(r.status), lh, body
+    except urllib.error.HTTPError as e:
+        lh = {k.lower(): str(v) for k, v in (e.headers.items() if e.headers else [])}
+        body = ""
+        if e.code not in (301, 302, 303, 307, 308):
+            try: body = e.read(max_bytes).decode("utf-8", errors="ignore")
+            except Exception: pass
+        return int(e.code), lh, body
+
 def _resolve_hop(url: str, hops: int = 4, mobile: bool = True) -> str:
     ua = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36" if mobile else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
-    opener, cur = urllib.request.build_opener(_NoRedirect()), url.strip()
+    cur = url.strip()
     for _ in range(hops):
-        try:
-            with opener.open(urllib.request.Request(cur, headers={"User-Agent": ua}), timeout=7): break
-        except urllib.error.HTTPError as e:
-            if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
-                try: cur = validate_url(urllib.parse.urljoin(cur, e.headers["Location"])); continue
-                except HTTPException: break
-            break
+        try: code, hdrs, _ = _http_get_noredir(cur, {"User-Agent": ua}, False, 7, 0)
         except Exception: break
+        if code in (301, 302, 303, 307, 308) and hdrs.get("location"):
+            try: cur = validate_url(urllib.parse.urljoin(cur, hdrs["location"])); continue
+            except HTTPException: break
+        break
     return cur
+
+# Instagram /share/ resolver + direct embed MP4 fallback
+def _ig_media_id_to_shortcode(media_id: str) -> Optional[str]:
+    digits = str(media_id).split("_", 1)[0].strip()
+    if not digits.isdigit(): return None
+    n = int(digits)
+    if n <= 0: return None
+    chars = []
+    while n > 0:
+        n, rem = divmod(n, 64)
+        chars.append(IG_B64[rem])
+    code = "".join(reversed(chars))
+    return code if 5 <= len(code) <= 20 else None
+
+def _ig_canonical_from_url(u: str) -> Optional[str]:
+    if not u: return None
+    raw = html.unescape(u.strip())
+    if raw.startswith("/"): raw = "https://www.instagram.com" + raw
+    p = urllib.parse.urlparse(raw)
+    if not _hmatch(p.hostname or "", ("instagram.com",)): return None
+    m = re.match(r"^/(reel|reels|p|tv)/([A-Za-z0-9_-]{5,24})/?", p.path)
+    if m:
+        seg = "reel" if m.group(1) == "reels" else m.group(1)
+        return f"https://www.instagram.com/{seg}/{m.group(2)}/"
+    # Recover target from /accounts/login/?next=/reel/CODE/ redirects
+    if "/accounts/login" in p.path:
+        nxt = urllib.parse.parse_qs(p.query).get("next", [""])[0]
+        if nxt: return _ig_canonical_from_url(urllib.parse.unquote(nxt))
+    return None
+
+def _norm_ig_text(body: str) -> str:
+    s = re.sub(r'\\+"', '"', body)
+    s = re.sub(r'\\+/', '/', s)
+    for hx, ch in (('u0026', '&'), ('u0025', '%'), ('u003d', '='), ('u003f', '?'), ('u002f', '/')):
+        s = re.sub(rf'\\+{hx}', ch, s, flags=re.I)
+    return s
+
+def _ig_canonical_from_html(body: str) -> Optional[str]:
+    if not body: return None
+    for pat in (
+        r'<link[^>]+rel=["\']canonical["\'][^>]+href=["\']([^"\']+)["\']',
+        r'<meta[^>]+property=["\']og:url["\'][^>]+content=["\']([^"\']+)["\']',
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:url["\']',
+    ):
+        for m in re.findall(pat, body, re.I):
+            c = _ig_canonical_from_url(m)
+            if c: return c
+    norm = _norm_ig_text(body)
+    m = re.search(r"https?://(?:www\.)?instagram\.com/(reel|reels|p|tv)/([A-Za-z0-9_-]{5,24})", norm)
+    if m:
+        return f"https://www.instagram.com/{'reel' if m.group(1)=='reels' else m.group(1)}/{m.group(2)}/"
+    m = re.search(r'"shortcode"\s*:\s*"([A-Za-z0-9_-]{5,24})"', norm)
+    if m: return f"https://www.instagram.com/reel/{m.group(1)}/"
+    for pat in (r'instagram://media\?id=(\d{10,25})', r'"media_id"\s*:\s*"(\d{10,25})'):
+        m = re.search(pat, norm)
+        if m and (sc := _ig_media_id_to_shortcode(m.group(1))):
+            return f"https://www.instagram.com/reel/{sc}/"
+    return None
+
+def _resolve_ig_share(raw_url: str) -> Tuple[Optional[str], str]:
+    """Resolve instagram.com/share/... links using multiple link-preview & browser profiles."""
+    clean = _clean_qs(raw_url)
+    profiles = [
+        ({"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", "Accept": "text/html,*/*"}, True),
+        ({"User-Agent": "WhatsApp/2.24.0 A", "Accept": "*/*"}, False),
+        ({"User-Agent": "curl/8.7.1", "Accept": "*/*"}, False),
+        ({"User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Upgrade-Insecure-Requests": "1"}, True),
+    ]
+    diag = []
+    for hdrs, try_imp in profiles:
+        cur = clean
+        for _ in range(4):
+            try: code, rh, body = _http_get_noredir(cur, hdrs, use_imp=(try_imp and CHROME_IMP is not None), timeout=6, max_bytes=262144)
+            except Exception:
+                diag.append(f"{hdrs['User-Agent'][:10]}:err"); break
+            loc = rh.get("location", "")
+            diag.append(f"{hdrs['User-Agent'][:10]}:{code}")
+            if loc:
+                got = _ig_canonical_from_url(urllib.parse.urljoin(cur, loc))
+                if got:
+                    print(f"[YT4All ig-share RESOLVED] {clean} -> {got} via {hdrs['User-Agent'][:16]}", flush=True)
+                    return got, ",".join(diag)
+                nxt = urllib.parse.urljoin(cur, loc)
+                try:
+                    validate_url(nxt)
+                    if is_ig(nxt) and "/accounts/login" not in nxt:
+                        cur = nxt; continue
+                except HTTPException:
+                    pass
+                break
+            if body:
+                got = _ig_canonical_from_html(body)
+                if got:
+                    print(f"[YT4All ig-share HTML] {clean} -> {got} via {hdrs['User-Agent'][:16]}", flush=True)
+                    return got, ",".join(diag)
+            break
+    print(f"[YT4All ig-share UNRESOLVED] {clean} diag={','.join(diag)}", flush=True)
+    return None, ",".join(diag)
+
+def _unescape_media_url(raw: str) -> Optional[str]:
+    if not raw: return None
+    s = html.unescape(_norm_ig_text(raw)).strip().strip('"').strip("'")
+    if not s.startswith(("http://", "https://")): return None
+    try: return validate_url(s)
+    except HTTPException: return None
+
+def _extract_ig_embed_info(canon_url: str) -> Optional[Dict[str, Any]]:
+    """Fallback: fetch Instagram's public /embed/captioned/ page directly and extract MP4 video_url."""
+    m = re.match(r"^/(reel|p|tv)/([A-Za-z0-9_-]{5,24})/?", urllib.parse.urlparse(canon_url).path)
+    if not m: return None
+    seg, code = m.group(1), m.group(2)
+    embed_urls = [f"https://www.instagram.com/{seg}/{code}/embed/captioned/", f"https://www.instagram.com/{seg}/{code}/embed/"]
+    if seg != "reel": embed_urls.append(f"https://www.instagram.com/reel/{code}/embed/captioned/")
+    hdr_sets = [
+        {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9", "Referer": "https://www.instagram.com/"},
+        {"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", "Accept": "text/html,*/*"},
+    ]
+    for eurl in embed_urls:
+        for hdrs in hdr_sets:
+            try: st, _, body = _http_get_noredir(eurl, hdrs, use_imp=(CHROME_IMP is not None), timeout=8, max_bytes=400000)
+            except Exception: continue
+            if st != 200 or not body: continue
+            norm = _norm_ig_text(body)
+            video_url = None
+            for pat in (
+                r'"video_url"\s*:\s*"(https?://[^"]+)"',
+                r'<meta[^>]+property=["\']og:video(?::secure_url)?["\'][^>]+content=["\']([^"\']+)["\']',
+                r'<video[^>]+src=["\']([^"\']+)["\']',
+            ):
+                mm = re.search(pat, norm, re.I)
+                if mm and (cand := _unescape_media_url(mm.group(1))):
+                    video_url = cand; break
+            if not video_url: continue
+            thumb_url = ""
+            for tpat in (
+                r'"display_url"\s*:\s*"(https?://[^"]+)"',
+                r'"thumbnail_src"\s*:\s*"(https?://[^"]+)"',
+                r'<img[^>]+class=["\'][^"\']*EmbeddedMediaImage[^"\']*["\'][^>]+src=["\']([^"\']+)["\']',
+                r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+            ):
+                tm = re.search(tpat, norm, re.I)
+                if tm and (tval := _unescape_media_url(tm.group(1))):
+                    thumb_url = tval; break
+            title = f"Instagram Reel ({code})"
+            cm = re.search(r'<div[^>]+class=["\'][^"\']*Caption[^"\']*["\'][^>]*>(.*?)</div>', body, re.I | re.S)
+            if cm:
+                txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", cm.group(1)))).strip()
+                if txt: title = txt[:90]
+            print(f"[YT4All ig-embed RECOVERED] code={code} from={eurl}", flush=True)
+            return {
+                "title": title, "thumbnail": thumb_url, "duration": "", "extractor": "Instagram (Embed)", "max_real_height": 1080,
+                "formats": [
+                    {"format_id": "ig_direct", "height": 1080, "label": "Best Available MP4", "ext": "MP4", "kind": "video+audio", "size": "Direct CDN • 0 MB Server", "requires_ad": False, "badge": "Fast", "direct_url": video_url},
+                    {"format_id": "bestaudio", "height": 0, "label": "Audio Only (MP3)" if HAS_FFMPEG else "Audio Only (Best Available)", "ext": "MP3" if HAS_FFMPEG else "M4A", "kind": "audio", "size": "High Bitrate", "requires_ad": False, "badge": "Audio", "direct_url": None},
+                ],
+                "_winner": {"url": canon_url, "label": "ig-embed-direct", "imp": False, "pc": None, "direct_video_url": video_url},
+            }
+    return None
 
 def _yt_id(url: str) -> Optional[str]:
     p = urllib.parse.urlparse(url.strip())
@@ -290,16 +478,18 @@ def build_candidates(raw: str, pref: Optional[Dict[str, Any]] = None) -> List[Di
             if CHROME_IMP is not None: cands.append({"url": embed, "label": "vimeo-player-imp", "imp": True, "pc": None})
         if web != embed: cands.append({"url": web, "label": "vimeo-web", "imp": False, "pc": None})
     elif is_ig(raw):
-        res = _clean_qs(_resolve_hop(clean, 4, True)) if p.path.startswith("/share/") else clean
-        rp = urllib.parse.urlparse(res)
-        if m := re.match(r"^/(reel|reels|p|tv)/([A-Za-z0-9_-]+)/?", rp.path):
-            canon = f"https://www.instagram.com/{'reel' if m.group(1)=='reels' else m.group(1)}/{m.group(2)}/"
+        canon = _ig_canonical_from_url(clean)
+        if not canon and p.path.startswith("/share/"):
+            canon, _ = _resolve_ig_share(clean)
+            if not canon and (sm := re.match(r"^/share/(reel|reels|p|tv)/([A-Za-z0-9_-]{5,24})/?", p.path)):
+                seg = "reel" if sm.group(1) == "reels" else sm.group(1)
+                canon = f"https://www.instagram.com/{seg}/{sm.group(2)}/"
+        if canon:
             cands.append({"url": canon, "label": "ig-canonical", "imp": False, "pc": None})
             if CHROME_IMP is not None: cands.append({"url": canon, "label": "ig-imp", "imp": True, "pc": None})
             cands.append({"url": f"{canon}embed/captioned/", "label": "ig-embed", "imp": False, "pc": None})
         else:
-            cands.append({"url": res, "label": "ig-resolved", "imp": False, "pc": None})
-            if res != clean: cands.append({"url": clean, "label": "ig-orig", "imp": False, "pc": None})
+            cands.append({"url": clean, "label": "ig-share-raw", "imp": False, "pc": None})
     elif is_tt(raw):
         res = _clean_qs(_resolve_hop(clean, 4, False)) if (host in ("vm.tiktok.com", "vt.tiktok.com") or p.path.startswith("/t/")) else clean
         vm = re.search(r"/(?:video|photo|embed/v2)/(\d+)", urllib.parse.urlparse(res).path)
@@ -337,8 +527,10 @@ def _friendly_err(url: str, err: str) -> str:
     if is_yt(url) and any(t in low for t in ("429", "403", "failed to extract any player response", "sign in to confirm", "bot")):
         return "YouTube blocked this server IP. Use the hosted YouTube button on the homepage, or set YT_PROXY / cookies.txt in Render."
     if is_ig(url):
-        if "/share/" in url.lower() and ("429" in low or "generic" in low): return "Instagram blocked this /share/ link. Open it in your browser, copy the /reel/ or /p/ URL, and paste it here."
-        if any(t in low for t in ("can't be seen by certain audiences", "login required", "cookies", "rate-limit")): return "Instagram restricted this post or asked for login. Only unrestricted public Reels/posts download without cookies."
+        if "/share/" in url.lower() and ("429" in low or "generic" in low or "unresolved" in low):
+            return "Instagram rate-limited this server IP (HTTP 429) while resolving your /share/ link. Wait a minute, add curl_cffi>=0.17.0 or YT_PROXY on Render, or paste the /reel/ link."
+        if any(t in low for t in ("can't be seen by certain audiences", "login required", "cookies", "rate-limit")):
+            return "Instagram restricted this post or asked for login from this server IP. Only unrestricted public Reels/posts download without cookies or a proxy."
     if is_vimeo(url) and any(t in low for t in ("logged-in", "cookies", "password", "private", "401", "unauthorized")): return "This Vimeo video is private, password-protected, or blocks anonymous embedding."
     if is_tt(url) and any(t in low for t in ("403", "impersonat", "forbidden", "captcha")): return "TikTok blocked this automated request. Add curl_cffi>=0.17.0 to requirements.txt on Render."
     if "private" in low: return "This video is private and cannot be downloaded."
@@ -412,7 +604,7 @@ def _unwrap(info: Any) -> Dict[str, Any]:
 
 @app.on_event("startup")
 async def _startup():
-    print(f"[YT4All Startup] yt-dlp={yt_dlp.version.__version__} | deno={DENO_BIN or 'MISSING'} | ffmpeg={'OK' if HAS_FFMPEG else 'MISSING'} | imp={'chrome' if CHROME_IMP else 'NONE'} | cookies={_find_cookies() or 'NONE'} | admin={'ON' if ADMIN_ENABLED else 'OFF'} | max_conc={MAX_CONCURRENT}", flush=True)
+    print(f"[YT4All Startup] yt-dlp={yt_dlp.version.__version__} | deno={DENO_BIN or 'MISSING'} | ffmpeg={'OK' if HAS_FFMPEG else 'MISSING'} | imp={'chrome' if CHROME_IMP else 'NONE'} | cookies={_find_cookies() or 'NONE'} | proxy={'SET' if YT_PROXY else 'NONE'} | admin={'ON' if ADMIN_ENABLED else 'OFF'} | max_conc={MAX_CONCURRENT}", flush=True)
     async def loop():
         while True: await asyncio.sleep(180); _clean_ready(); _clean_stale(); _save_stats()
     asyncio.create_task(loop())
@@ -464,6 +656,9 @@ def _parse_info(info: Dict[str, Any]) -> Dict[str, Any]:
 
 def _extract_info_smart(raw: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     cands, last = build_candidates(raw), "Unknown error"
+    # If Instagram /share/ could not be resolved to /reel/ or /p/, avoid spamming generic 429
+    if is_ig(raw) and cands and cands[0].get("label") == "ig-share-raw":
+        raise RuntimeError("ig-share-unresolved 429")
     for i, c in enumerate(cands, 1):
         cu = validate_url(c["url"])
         opts = _ydl_opts(c["imp"], c["pc"]); opts["skip_download"] = True
@@ -473,6 +668,12 @@ def _extract_info_smart(raw: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         except Exception as e:
             last = str(e); print(f"[YT4All info {i}/{len(cands)}] {c['label']} err={last}", flush=True)
             if any(m in last.lower() for m in PERMANENT_ERRS): break
+    # Extra zero-bandwidth fallback for Instagram: scrape /embed/captioned/ directly
+    if is_ig(raw):
+        canon = next((_ig_canonical_from_url(c["url"]) for c in cands if _ig_canonical_from_url(c["url"])), None)
+        if canon and (emb := _extract_ig_embed_info(canon)):
+            winner = emb.pop("_winner")
+            return emb, winner
     raise RuntimeError(last)
 
 @app.post("/api/info")
@@ -501,6 +702,8 @@ def _dl_smart(raw: str, fid: str, kind: str, tmp: str, pref: Optional[Dict[str, 
     elif HAS_FFMPEG: sel = (f"{fid}[acodec!=none][vcodec!=none]/{fid}+bestaudio/best[ext=mp4][acodec!=none][vcodec!=none]/bestvideo+bestaudio/best" if fid and fid != "best" else "best[ext=mp4][acodec!=none][vcodec!=none]/bestvideo+bestaudio/best")
     else: sel = (f"{fid}[acodec!=none][vcodec!=none]/best[ext=mp4][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]/best" if fid and fid != "best" else "best[ext=mp4][acodec!=none][vcodec!=none]/best[acodec!=none][vcodec!=none]/best")
     cands, last = build_candidates(raw, pref), "Unknown error"
+    if is_ig(raw) and cands and cands[0].get("label") == "ig-share-raw":
+        raise RuntimeError("ig-share-unresolved 429")
     for i, c in enumerate(cands, 1):
         for oldf in os.listdir(tmp):
             try: os.remove(os.path.join(tmp, oldf))
@@ -523,6 +726,31 @@ def _dl_smart(raw: str, fid: str, kind: str, tmp: str, pref: Optional[Dict[str, 
         except Exception as e:
             last = str(e); print(f"[YT4All dl {i}/{len(cands)}] {c['label']} err={last}", flush=True)
             if any(m in last.lower() for m in PERMANENT_ERRS): break
+    # Fallback download from Instagram embed direct MP4 URL when yt-dlp fails (e.g., audio extraction)
+    if is_ig(raw):
+        canon = next((_ig_canonical_from_url(c["url"]) for c in cands if _ig_canonical_from_url(c["url"])), None)
+        if canon and (emb := _extract_ig_embed_info(canon)):
+            vurl = emb["formats"][0]["direct_url"]
+            mp4_tmp = os.path.join(tmp, "ig_video.mp4")
+            try:
+                validate_url(vurl)
+                opener = _build_opener()
+                with opener.open(urllib.request.Request(vurl, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r, open(mp4_tmp, "wb") as out_f:
+                    total = 0
+                    while chunk := r.read(65536):
+                        total += len(chunk)
+                        if total > MAX_BYTES: raise HTTPException(status_code=400, detail="File exceeds server limit.")
+                        out_f.write(chunk)
+                if os.path.exists(mp4_tmp) and os.path.getsize(mp4_tmp) > 1024:
+                    if is_audio and HAS_FFMPEG:
+                        import subprocess
+                        mp3_tmp = os.path.join(tmp, "ig_audio.mp3")
+                        subprocess.run(["ffmpeg", "-y", "-i", mp4_tmp, "-vn", "-ab", "192k", mp3_tmp], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45)
+                        if os.path.exists(mp3_tmp): return mp3_tmp, emb["_winner"]
+                    return mp4_tmp, emb["_winner"]
+            except HTTPException: raise
+            except Exception as ex:
+                last = f"{last} | embed_dl={ex}"
     raise RuntimeError(last)
 
 @app.get("/api/file/{token}")
@@ -576,7 +804,7 @@ async def download_thumb(request: Request, url: str = Query(...)):
     check_same_origin(request); enforce_rl(get_client_ip(request), "info", INFO_RL)
     clean_url = await asyncio.to_thread(validate_url, url)
     def fetch():
-        opener, cur = urllib.request.build_opener(_NoRedirect()), clean_url
+        opener, cur = _build_opener(), clean_url
         for _ in range(4):
             try:
                 with opener.open(urllib.request.Request(cur, headers={"User-Agent": "Mozilla/5.0"}), timeout=12) as r:
